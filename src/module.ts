@@ -82,7 +82,7 @@ const module: NuxtModule<ModuleOptions> =defineNuxtModule<ModuleOptions>({
     name: "@shooteger/nuxt-stripe",
     configKey: "stripe",
     compatibility: {
-      nuxt: ">=3.21.0",
+      nuxt: ">=3.21.0 <5",
     },
   },
   defaults: {

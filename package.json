@@ -68,7 +68,7 @@
   },
   "peerDependencies": {
     "@stripe/stripe-js": ">=5.0.0",
-    "nuxt": ">=3.21.0",
+    "nuxt": ">=3.21.0 <5",
     "stripe": ">=17.0.0"
   },
   "peerDependenciesMeta": {

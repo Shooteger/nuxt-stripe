@@ -17,7 +17,7 @@ With this Nuxt module you can use Stripe easily in your client or server side. U
 - **Runtime config support** — configure via module options or `runtimeConfig`
 - **TypeScript first** — full types for both server and client
 - **Secret key safety** — a secret key in the publishable key slot fails the build or stops the server, instead of being sent to the browser
-- **Nuxt 3 and 4 compatible** — Minimum Nuxt version is 3.21.0
+- **Nuxt 3 and 4 compatible** — Nuxt 3.21.0 up to the latest Nuxt 4. Nuxt 5 support is planned and will follow once Nuxt 5 is stable and released
 
 ## TypeScript
 
@@ -67,7 +67,7 @@ npm install @shooteger/nuxt-stripe stripe
 
 > **Peer dependency versions:** Both stripe and @stripe/stripe-js are peer dependencies — you control which versions you use and avoid duplicate instances in your project. stripe >= 17.0.0 and @stripe/stripe-js >= 5.0.0 are supported. @stripe/stripe-js is fully optional and only needed for client-side usage.
 >
-> **Requirements:** Nuxt >= 3.21.0 (Nuxt 3 or 4) and Node.js >= 22.19.0.
+> **Requirements:** Nuxt >= 3.21.0 and < 5 (Nuxt 3 or 4) and Node.js >= 22.19.0. Nuxt 5 support is planned and will follow once Nuxt 5 is stable and released.
 
 Add the module to your `nuxt.config.ts`:
 
@@ -272,7 +272,7 @@ Update the package with `npm install @shooteger/nuxt-stripe@latest`, then check 
 
 **Breaking:**
 
-- **Nuxt 3.21 or newer is required.** The declared minimum was 3.1.0 before, but the module is only verified from Nuxt 3.21 on, so the range now says that. On an older Nuxt 3, stay on v2.2.1 or update Nuxt: Nuxt does not stop the build there, it disables the module with a warning, and `useServerStripe` / `useClientStripe` are then missing at runtime.
+- **Nuxt 3.21 or newer is required, below Nuxt 5.** Nuxt 5 support is planned and will follow once Nuxt 5 is stable and released. The declared minimum was 3.1.0 before, but the module is only verified from Nuxt 3.21 on, so the range now says that. On an older Nuxt 3, stay on v2.2.1 or update Nuxt: Nuxt does not stop the build there, it disables the module with a warning, and `useServerStripe` / `useClientStripe` are then missing at runtime.
 - **`useState('stripe-client')` and `useState('stripe-client-loading')` are gone.** The Stripe.js instance and the loading flag are no longer stored in the Nuxt payload state, because a Stripe.js instance cannot be serialized. If you read these keys directly, use the refs returned by `useClientStripe()` instead:
 
   ```ts
