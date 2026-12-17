@@ -5,14 +5,9 @@
 
 ### 🩹 Fixes
 
-- **types:** Export a real ServerStripe type and improve server DX ([43e251c](https://github.com/Shooteger/nuxt-stripe/commit/43e251c))
 - ⚠️  Harden composables and module setup, require nuxt >=3.21 ([a44d951](https://github.com/Shooteger/nuxt-stripe/commit/a44d951))
 - Close gaps found in pre-release testing ([ae5a60b](https://github.com/Shooteger/nuxt-stripe/commit/ae5a60b))
 - Cap the nuxt range below 5 until nuxt 5 is stable ([7821535](https://github.com/Shooteger/nuxt-stripe/commit/7821535))
-
-### 🏡 Chore
-
-- **release:** V2.2.1 ([64baf2a](https://github.com/Shooteger/nuxt-stripe/commit/64baf2a))
 
 #### ⚠️ Breaking Changes
 
