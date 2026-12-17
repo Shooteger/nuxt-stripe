@@ -192,25 +192,45 @@ describe('useClientStripe', () => {
       expect((b as unknown as FakeStripe).key).toBe('pk_test_other')
     })
 
-    it('keeps isLoading true until every pending load has settled', async () => {
+    it('isLoading describes the shared instance only, not loads of separate instances', async () => {
       stripeConfig().manualClientLoad = true
       stripeJs.manual = true
       const composable = await mountHarness()
 
-      const def = composable.loadStripe()
       const other = composable.loadStripe('pk_test_other')
+      await vi.waitFor(() => expect(stripeJs.pending).toHaveLength(1))
+      expect(composable.isLoading).toBe(false)
+
+      const shared = composable.loadStripe()
       await vi.waitFor(() => expect(stripeJs.pending).toHaveLength(2))
       expect(composable.isLoading).toBe(true)
 
-      stripeJs.pending[0]!.resolve(undefined)
-      await def
-      await flush()
-      expect(composable.isLoading).toBe(true)
-
       stripeJs.pending[1]!.resolve(undefined)
-      await other
+      await shared
       await flush()
+      // The separate load is still pending
       expect(composable.isLoading).toBe(false)
+
+      stripeJs.pending[0]!.resolve(undefined)
+      await other
+    })
+
+    it('fills the shared ref when the shared load was started with explicit options equal to the configured ones', async () => {
+      stripeJs.manual = true
+      const composable = await mountHarness()
+
+      // Same key and options as configured ({}), so this is the shared load the auto-load joins
+      const explicit = composable.loadStripe(undefined, { stripeAccount: undefined })
+      await flush()
+      stripeJs.pending.forEach(p => p.resolve(undefined))
+      const instance = await explicit
+      await flush()
+
+      expect(stripeJs.loadStripe).toHaveBeenCalledTimes(1)
+      expect(composable.stripe).toBe(instance)
+      expect(await composable.loadStripe(undefined, {})).toBe(instance)
+      expect(await composable.loadStripe('pk_test123')).toBe(instance)
+      expect(stripeJs.loadStripe).toHaveBeenCalledTimes(1)
     })
 
     it('returns null and resets isLoading when Stripe.js fails to load, and can retry', async () => {

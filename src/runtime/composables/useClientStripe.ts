@@ -70,11 +70,12 @@ export function useClientStripe() {
   /**
    * Loads Stripe.js.
    *
-   * Without arguments (or with the configured publishable key and no options) this loads the
+   * Without arguments (or with the same publishable key and options as configured) this loads the
    * shared instance from the module config: it is stored in `stripe` and reused by every caller.
-   * With another key or explicit options (e.g. `{ stripeAccount }` for Stripe Connect) a separate
-   * instance is created and returned, and the shared `stripe` ref is left untouched. Calling it
-   * again with the same key and options returns that same instance.
+   * With another key or other options (e.g. `{ stripeAccount }` for Stripe Connect) a separate
+   * instance is created and returned, and the shared `stripe` ref and `isLoading` are left
+   * untouched. Calling it again with the same key and options returns that same instance.
+   * Explicit options replace the configured ones, they are not merged.
    */
   async function _loadStripe(
     key?: string,
@@ -85,14 +86,14 @@ export function useClientStripe() {
     if (typeof key !== "string") key = undefined;
     if (options === null || typeof options !== "object") options = undefined;
 
+    // Stripe.js only exists in the browser (its loader resolves null during SSR). Returning early
+    // also keeps `isLoading` false on the server, so a call that is not awaited in setup cannot
+    // render a loading state into the HTML that the client then has to correct.
+    if (import.meta.server) return null;
+
     const config = (nuxtApp.$config.public.stripe ?? {}) as ClientStripeConfig;
     const _key = key ?? config.publishableKey;
     const _options = options ?? config.options;
-    const isShared = _key === config.publishableKey && options === undefined;
-
-    if (isShared && stripe.value) {
-      return stripe.value;
-    }
 
     if (!_key) {
       console.warn("[@shooteger/nuxt-stripe] No publishable key provided. Set NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY in your .env");
@@ -104,9 +105,15 @@ export function useClientStripe() {
       return null;
     }
 
+    // Shared = the same key and options as configured, however they were passed. Comparing the
+    // cache keys keeps this in step with the in-flight map: `loadStripe(undefined, {})` joins the
+    // shared load and fills the shared ref instead of creating a twin instance.
     const cacheKey = stableStringify([_key, _options ?? null]);
+    const isShared = cacheKey === stableStringify([config.publishableKey, config.options ?? null]);
 
-    if (!isShared) {
+    if (isShared) {
+      if (stripe.value) return stripe.value;
+    } else {
       const cached = instances.get(cacheKey);
       if (cached) return cached;
     }
@@ -138,7 +145,9 @@ export function useClientStripe() {
     })();
 
     pending.set(cacheKey, load);
-    isLoading.value = true;
+    // isLoading describes the shared instance only: loading a separate one (another key, a
+    // connected account) must not flip `v-if="isLoading"` branches that guard the shared one
+    if (isShared) isLoading.value = true;
 
     try {
       const instance = await load;
@@ -152,7 +161,7 @@ export function useClientStripe() {
       return instance;
     } finally {
       pending.delete(cacheKey);
-      isLoading.value = pending.size > 0;
+      if (isShared) isLoading.value = false;
     }
   }
 

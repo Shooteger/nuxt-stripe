@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { defineNuxtModule, createResolver, addServerImports, addTypeTemplate, useLogger } from "@nuxt/kit";
+import { defineNuxtModule, createResolver, addServerImports, addServerPlugin, addTypeTemplate, useLogger } from "@nuxt/kit";
 import type { NuxtModule } from "@nuxt/schema";
 import defu, { createDefu } from "defu";
 import type Stripe from "stripe";
@@ -47,14 +47,34 @@ function isInstalled(id: string, rootDir: string): boolean {
   }
 }
 
-function isSerializable(value: unknown): boolean {
-  if (value === null || value === undefined) return true;
-  if (typeof value === "function" || typeof value === "symbol" || typeof value === "bigint") return false;
-  if (typeof value !== "object") return true;
-  if (Array.isArray(value)) return value.every(isSerializable);
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== "object") return false;
   const proto = Object.getPrototypeOf(value);
-  if (proto !== Object.prototype && proto !== null) return false;
-  return Object.values(value).every(isSerializable);
+  return proto === Object.prototype || proto === null;
+}
+
+// Deletes everything JSON cannot carry (functions, symbols, bigints, class instances) from a
+// config object, in place, and returns the paths that were removed
+function stripUnserializable(target: Record<string, unknown>, path: string): string[] {
+  const removed: string[] = [];
+  for (const [name, value] of Object.entries(target)) {
+    const here = path ? `${path}.${name}` : name;
+    if (value === null || value === undefined || ["string", "number", "boolean"].includes(typeof value)) {
+      continue;
+    }
+    if (isPlainObject(value)) {
+      removed.push(...stripUnserializable(value, here));
+    } else if (Array.isArray(value) && value.every(item => item === null || ["string", "number", "boolean"].includes(typeof item) || isPlainObject(item))) {
+      value.forEach((item, index) => {
+        if (isPlainObject(item)) removed.push(...stripUnserializable(item, `${here}[${index}]`));
+      });
+    } else {
+      // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
+      delete target[name];
+      removed.push(here);
+    }
+  }
+  return removed;
 }
 
 const module: NuxtModule<ModuleOptions> =defineNuxtModule<ModuleOptions>({
@@ -94,13 +114,12 @@ const module: NuxtModule<ModuleOptions> =defineNuxtModule<ModuleOptions>({
       throw new Error("[@shooteger/nuxt-stripe] `stripe.client.publishableKey` is a secret key (sk_... / rk_...). It would be exposed to the browser. Use your publishable key (pk_...) there and put the secret key in `stripe.server.secretKey` or NUXT_STRIPE_SECRET_KEY.");
     }
 
-    // Runtime config is serialized into the server bundle, so functions and class instances
-    // (httpClient, httpAgent, authenticator, ...) do not survive
-    const lost = Object.entries(serverConfig.options ?? {})
-      .filter(([, value]) => !isSerializable(value))
-      .map(([name]) => name);
-    if (lost.length) {
-      logger.warn(`\`stripe.server.options\` contains values that cannot be passed through the runtime config and will be dropped: ${lost.join(", ")}. Create the Stripe client yourself (\`new Stripe(key, options)\`) if you need them.`);
+    // Runtime config is serialized as JSON into the server bundle: functions vanish and class
+    // instances (httpClient, httpAgent, ...) turn into plain objects that break the Stripe client
+    // on its first request. Remove them here, so what the warning says is what happens.
+    const dropped = serverConfig.options ? stripUnserializable(serverConfig.options as Record<string, unknown>, "") : [];
+    if (dropped.length) {
+      logger.warn(`\`stripe.server.options\` contains values that cannot be passed through the runtime config and are dropped: ${dropped.join(", ")}. Create the Stripe client yourself (\`new Stripe(key, options)\`) if you need them.`);
     }
 
     const runtimeDir = fileURLToPath(new URL("./runtime", import.meta.url));
@@ -128,6 +147,9 @@ const module: NuxtModule<ModuleOptions> =defineNuxtModule<ModuleOptions>({
     addServerImports([
       { name: "useServerStripe", from: resolve(runtimeDir, "server/services/useServerStripe") },
     ]);
+
+    // Covers what the check above cannot see: a secret key in NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
+    addServerPlugin(resolve(runtimeDir, "server/plugins/publishableKeyGuard"));
 
     addTypeTemplate({
       filename: "types/nuxt-stripe.d.ts",

@@ -18,7 +18,8 @@ export default defineEventHandler(async (event) => {
   } catch (e) {
     return {
       clientSecret: null,
-      error: e,
+      // Not the raw Stripe error: it carries request details the browser has no use for
+      error: e instanceof Error ? e.message : 'Could not create the payment',
     }
   }
 })
