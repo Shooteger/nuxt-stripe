@@ -1,6 +1,7 @@
 import type { Stripe, StripeConstructorOptions } from "@stripe/stripe-js";
-import { useNuxtApp, useState } from "nuxt/app";
-import { onMounted } from "vue";
+import { useNuxtApp } from "nuxt/app";
+import { getCurrentInstance, markRaw, onMounted, ref, shallowRef } from "vue";
+import type { Ref } from "vue";
 
 interface ClientStripeConfig {
   publishableKey?: string
@@ -8,30 +9,88 @@ interface ClientStripeConfig {
   manualClientLoad?: boolean
 }
 
+interface ClientStripeStore {
+  stripe: Ref<Stripe | null>
+  isLoading: Ref<boolean>
+  // Loads in flight, keyed by publishable key + options: concurrent calls share one promise
+  pending: Map<string, Promise<Stripe | null>>
+  // Instances loaded with another key or explicit options, so repeated calls get the same one
+  // back instead of a new Stripe instance (and a new controller iframe) per call
+  instances: Map<string, Stripe>
+}
+
+// Kept on the Nuxt app instance, not in useState: the Stripe.js instance is not serializable, and
+// everything in useState ends up in `nuxtApp.payload.state`, which Nuxt serializes (SSR payload,
+// `reloadNuxtApp({ persistState: true })`, the chunk-error reload).
+const STORE_KEY = "_stripeClient";
+
+function useStore(nuxtApp: object): ClientStripeStore {
+  const host = nuxtApp as { [STORE_KEY]?: ClientStripeStore };
+  host[STORE_KEY] ??= {
+    stripe: shallowRef<Stripe | null>(null),
+    isLoading: ref(false),
+    pending: new Map(),
+    instances: new Map(),
+  };
+  return host[STORE_KEY];
+}
+
+type StripeJs = typeof import("@stripe/stripe-js");
+let stripeJsImport: Promise<StripeJs> | undefined;
+
+function importStripeJs(): Promise<StripeJs> {
+  stripeJsImport ??= import("@stripe/stripe-js").catch((error) => {
+    // Allow a later call to retry (e.g. after a failed chunk request)
+    stripeJsImport = undefined;
+    throw error;
+  });
+  return stripeJsImport;
+}
+
+// JSON with sorted object keys, so `{ a, b }` and `{ b, a }` are the same load
+function stableStringify(value: unknown): string {
+  return JSON.stringify(value, (_key, val) => {
+    if (val && typeof val === "object" && !Array.isArray(val)) {
+      const source = val as Record<string, unknown>;
+      return Object.fromEntries(Object.keys(source).sort().map(k => [k, source[k]]));
+    }
+    return val;
+  });
+}
+
+// Secret (sk_) and restricted (rk_) keys must never reach the browser
+function isSecretKey(key: string): boolean {
+  return /^(?:sk|rk)_/.test(key);
+}
+
 export function useClientStripe() {
   const nuxtApp = useNuxtApp();
-  const stripe = useState<Stripe | null>("stripe-client", () => null);
-  const isLoading = useState<boolean>("stripe-client-loading", () => false);
+  const { stripe, isLoading, pending, instances } = useStore(nuxtApp);
 
+  /**
+   * Loads Stripe.js.
+   *
+   * Without arguments (or with the configured publishable key and no options) this loads the
+   * shared instance from the module config: it is stored in `stripe` and reused by every caller.
+   * With another key or explicit options (e.g. `{ stripeAccount }` for Stripe Connect) a separate
+   * instance is created and returned, and the shared `stripe` ref is left untouched. Calling it
+   * again with the same key and options returns that same instance.
+   */
   async function _loadStripe(
     key?: string,
     options?: StripeConstructorOptions
   ): Promise<Stripe | null> {
-    // Safety net — @stripe/stripe-js is an optional peer dependency
-    let loadStripe: typeof import("@stripe/stripe-js").loadStripe;
-    try {
-      const stripeJs = await import("@stripe/stripe-js");
-      loadStripe = stripeJs.loadStripe;
-    } catch {
-      console.error("[@shooteger/nuxt-stripe] @stripe/stripe-js is not installed. Install it to use useClientStripe().");
-      return null;
-    }
+    // `@click="loadStripe"` passes the click event as first argument: treat anything that is not
+    // a string as "no key given" instead of handing it to Stripe.js
+    if (typeof key !== "string") key = undefined;
+    if (options === null || typeof options !== "object") options = undefined;
 
-    const config = nuxtApp.$config.public.stripe as ClientStripeConfig;
+    const config = (nuxtApp.$config.public.stripe ?? {}) as ClientStripeConfig;
     const _key = key ?? config.publishableKey;
     const _options = options ?? config.options;
+    const isShared = _key === config.publishableKey && options === undefined;
 
-    if (stripe.value && !config.manualClientLoad) {
+    if (isShared && stripe.value) {
       return stripe.value;
     }
 
@@ -40,43 +99,75 @@ export function useClientStripe() {
       return null;
     }
 
-    if (isLoading.value) {
-      return new Promise((resolve) => {
-        const checkLoaded = setInterval(() => {
-          if (!isLoading.value) {
-            clearInterval(checkLoaded);
-            resolve(stripe.value);
-          }
-        }, 100);
-      });
+    if (isSecretKey(_key)) {
+      console.error("[@shooteger/nuxt-stripe] A secret key (sk_... / rk_...) was passed as publishable key. Stripe.js is not loaded: use your publishable key (pk_...) in the browser and roll the secret key if it was exposed.");
+      return null;
     }
 
+    const cacheKey = stableStringify([_key, _options ?? null]);
+
+    if (!isShared) {
+      const cached = instances.get(cacheKey);
+      if (cached) return cached;
+    }
+
+    const inFlight = pending.get(cacheKey);
+    if (inFlight) {
+      return inFlight;
+    }
+
+    const load = (async () => {
+      // Safety net — @stripe/stripe-js is an optional peer dependency
+      let loadStripe: StripeJs["loadStripe"];
+      try {
+        loadStripe = (await importStripeJs()).loadStripe;
+      } catch (error) {
+        console.error("[@shooteger/nuxt-stripe] Could not import @stripe/stripe-js. Install it to use useClientStripe().", error);
+        return null;
+      }
+
+      try {
+        // markRaw: keeps the instance from being wrapped in a Vue proxy when it is put into
+        // reactive state (a proxy is a different object than the one returned here)
+        const instance = await loadStripe(_key, _options);
+        return instance ? markRaw(instance) : null;
+      } catch (error) {
+        console.error("[@shooteger/nuxt-stripe] Failed to load Stripe client:", error);
+        return null;
+      }
+    })();
+
+    pending.set(cacheKey, load);
     isLoading.value = true;
 
     try {
-      const _stripe = await loadStripe(_key, _options);
-      isLoading.value = false;
-
-      if (!config.manualClientLoad) {
-        stripe.value = _stripe;
+      const instance = await load;
+      if (instance) {
+        if (isShared) {
+          stripe.value = instance;
+        } else {
+          instances.set(cacheKey, instance);
+        }
       }
-
-      return _stripe;
-    } catch (error) {
-      isLoading.value = false;
-      console.error("[@shooteger/nuxt-stripe] Failed to load Stripe client:", error);
-      return null;
+      return instance;
+    } finally {
+      pending.delete(cacheKey);
+      isLoading.value = pending.size > 0;
     }
   }
 
-  onMounted(async () => {
-    const config = nuxtApp.$config.public.stripe as ClientStripeConfig;
-    if (config.manualClientLoad) return;
+  // Only register the auto-load when called from a component's setup; elsewhere (plugins,
+  // middleware, after an `await` in setup) onMounted would just emit a Vue warning and never run.
+  if (getCurrentInstance()) {
+    onMounted(async () => {
+      const config = (nuxtApp.$config.public.stripe ?? {}) as ClientStripeConfig;
+      if (config.manualClientLoad) return;
 
-    if (!stripe.value && !isLoading.value) {
-      await _loadStripe();
-    }
-  });
+      if (!stripe.value) {
+        await _loadStripe();
+      }
+    });
+  }
 
   return {
     loadStripe: _loadStripe,

@@ -16,16 +16,15 @@
 </template>
 
 <script setup lang="ts">
-import { useNuxtApp, useClientStripe } from "#imports";
+import { useClientStripe } from "#imports";
 
 // manualClientLoad: true is set in nuxt.config.ts
 // This means we control when and where Stripe loads instead of auto-loading on mount
 const { loadStripe, stripe } = useClientStripe();
-const nuxtApp = useNuxtApp();
 
-// Pass publishableKey explicitly here since manualClientLoad bypasses auto-config
-// Remove the argument to use NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY from .env automatically
-stripe.value = await loadStripe(nuxtApp.$config.public.stripe.publishableKey);
+// Without arguments this loads the shared instance with NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY and
+// stores it in `stripe`, so OtherComponent picks it up as well
+await loadStripe();
 </script>
 
 <style>

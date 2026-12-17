@@ -16,7 +16,7 @@ With this Nuxt module you can use Stripe easily in your client or server side. U
 - **Client-side Stripe** via `useClientStripe()` — wraps `loadStripe` with auto-load or manual mode
 - **Runtime config support** — configure via module options or `runtimeConfig`
 - **TypeScript first** — full types for both server and client
-- **Nuxt 3 and 4 compatible** — Minimum Nuxt version is 3.1.0
+- **Nuxt 3 and 4 compatible** — Minimum Nuxt version is 3.21.0
 
 ## TypeScript
 
@@ -33,6 +33,24 @@ import type { ServerStripe, Stripe, StripeElements } from '@shooteger/nuxt-strip
 | `StripeElements` | `@stripe/stripe-js` | Stripe Elements container |
 | `StripeElement` | `@stripe/stripe-js` | Individual Stripe Element |
 | `StripePaymentElement` | `@stripe/stripe-js` | Payment Element specifically |
+
+`ServerStripe` is the `stripe` class itself, so it works as the instance type and as the namespace for all Stripe API types:
+
+```ts
+import type { ServerStripe } from '@shooteger/nuxt-stripe'
+
+function isLive(account: ServerStripe.Account) {
+  return account.charges_enabled && account.payouts_enabled
+}
+
+export default defineEventHandler(async (event) => {
+  const stripe: ServerStripe = useServerStripe(event)
+  const params: ServerStripe.PaymentIntentCreateParams = { amount: 2500, currency: 'eur' }
+  return stripe.paymentIntents.create(params)
+})
+```
+
+It is a type-only export: to create a client yourself, import `Stripe` from `stripe`.
 
 ## Installation
 
@@ -112,13 +130,17 @@ export default defineNuxtConfig({
 });
 ```
 
+Values from `runtimeConfig` win over the module options. An empty string does not count as a value, so the `""` placeholders above keep a key you set in the module options.
+
+Server `options` travel through the runtime config and must be plain data (strings, numbers, booleans, plain objects). Functions and class instances such as `httpClient` or `httpAgent` are dropped, and the module warns about them at build time. If you need those, create the client yourself with `new Stripe(key, options)`.
+
 ## Usage
 
 ### Server side
 
 Use `useServerStripe(event)` inside any server route or API handler. The Stripe instance is cached per request context, so it is only initialized once per request.
 
-`useServerStripe` is synchronous (no `await` needed) and auto-imported in your `server/` directory. The explicit `import { useServerStripe } from "#stripe/server"` keeps working too, and `#stripe/server` resolves in all generated tsconfigs, including the app one Nuxt 4 uses for typed `$fetch`.
+`useServerStripe` is synchronous (no `await` needed) and auto-imported in your `server/` directory. It throws if no secret key is configured or if you call it without the request's `event`, so a missing `NUXT_STRIPE_SECRET_KEY` shows up as a clear error instead of a failing Stripe request. The explicit `import { useServerStripe } from "#stripe/server"` keeps working too, and `#stripe/server` resolves in all generated tsconfigs, including the app one Nuxt 4 uses for typed `$fetch`.
 
 ```ts
 // server/api/payment-intent.get.ts
@@ -169,11 +191,28 @@ The composable returns:
 | ------------ | --------------------- | ----------------------------------- |
 | `stripe`     | `Ref<Stripe \| null>` | The Stripe.js instance              |
 | `isLoading`  | `Ref<boolean>`        | Whether Stripe is currently loading |
-| `loadStripe` | `Function`            | Manually trigger Stripe load        |
+| `loadStripe` | `(key?, options?) => Promise<Stripe \| null>` | Load Stripe.js (see below) |
+
+`loadStripe()` without arguments loads the shared instance from your config, stores it in `stripe` and returns it. Calls that happen at the same time share one load. Pass a different publishable key or explicit options to get a separate instance; the shared `stripe` ref is left untouched:
+
+```ts
+const { loadStripe } = useClientStripe();
+
+// Stripe Connect (direct charges): an instance that acts on the connected account
+const connectedStripe = await loadStripe(undefined, { stripeAccount: "acct_123" });
+```
+
+Things to know:
+
+- Calling `loadStripe` again with the same key and options returns the same instance, so you do not create a new Stripe instance on every mount.
+- `@click="loadStripe"` works: anything that is not a string is ignored as key.
+- A secret key (`sk_...` / `rk_...`) is never passed to Stripe.js. `loadStripe` logs an error and returns `null`, and the build fails if one is set as `publishableKey`.
+- The automatic load is registered with `onMounted`, so it only happens when `useClientStripe()` is called synchronously in a component's `setup`. In plugins, middleware or after an `await`, call `loadStripe()` yourself.
+- `stripe` and `isLoading` are shared across your app, but they are not part of the Nuxt payload (`useState`): a Stripe.js instance cannot be serialized.
 
 #### Manual load
 
-If you want to control when Stripe loads (e.g. only on the checkout page), set `manualClientLoad: true` in your config and call `loadStripe()` yourself:
+If you want to control when Stripe loads (e.g. only on the checkout page), set `manualClientLoad: true` in your config and call `loadStripe()` yourself. It fills the shared `stripe` ref as well:
 
 ```ts
 // nuxt.config.ts
@@ -188,7 +227,7 @@ stripe: {
 ```ts
 const { loadStripe, stripe } = useClientStripe();
 
-// Load only when needed
+// Load only when needed; afterwards `stripe.value` is set in every component using useClientStripe()
 await loadStripe();
 ```
 
@@ -211,6 +250,29 @@ watch(stripe, async () => {
 ```
 
 ## Migration
+
+### Upgrading from v2.2.1 or older
+
+**Breaking:**
+
+- **Nuxt 3.21 or newer is required.** The declared minimum was 3.1.0 before, but the module is only tested down to Nuxt 3.21, so the range now says what is verified. On an older Nuxt 3, stay on v2.2.1 or update Nuxt.
+- **`useState('stripe-client')` and `useState('stripe-client-loading')` are gone.** The Stripe.js instance and the loading flag are no longer stored in the Nuxt payload state, because a Stripe.js instance cannot be serialized. If you read these keys directly, use the refs returned by `useClientStripe()` instead:
+
+  ```ts
+  // before
+  const stripe = useState("stripe-client");
+
+  // now
+  const { stripe, isLoading } = useClientStripe();
+  ```
+
+**Behaviour changes:**
+
+- `useServerStripe(event)` throws a clear error when no secret key is configured or when it is called without the `event`. It only logged a warning before and then failed inside `stripe`.
+- With `manualClientLoad: true`, `loadStripe()` without arguments now fills the shared `stripe` ref. Assigning the result yourself (`stripe.value = await loadStripe()`) still works but is no longer needed.
+- `loadStripe(otherKey)` or `loadStripe(undefined, options)` returns a separate instance and leaves the shared `stripe` ref untouched, also after the default instance was loaded. Repeated calls with the same key and options return the same instance.
+- A secret key (`sk_...` / `rk_...`) as `publishableKey` fails the build, and `loadStripe` refuses to pass one to Stripe.js.
+- In the config, an empty string in `runtimeConfig` no longer overrides a key set in the module options, and arrays in `options` are replaced instead of concatenated.
 
 ### v1.x → v2.x
 

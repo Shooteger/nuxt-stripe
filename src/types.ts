@@ -1,9 +1,6 @@
-import type Stripe from 'stripe'
-
 // Server-side types
-// Declared as a local alias (not `export { Stripe as ServerStripe } from 'stripe'`) because
-// @nuxt/module-builder drops the rename when generating dist/types.d.mts, which made it resolve to `any`.
-export type ServerStripe = Stripe
+// ServerStripe lives in ./runtime/types on purpose; see the comment there before moving it back.
+export type * from './runtime/types'
 
 // Client-side types
 export type { Stripe, StripeConstructorOptions, StripeElements, StripeElement, StripePaymentElement } from '@stripe/stripe-js'

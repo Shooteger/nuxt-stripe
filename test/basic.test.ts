@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { describe, it, expect } from "vitest";
-import { setup, $fetch, fetch } from "@nuxt/test-utils";
+import { setup, $fetch, fetch, startServer, getServerLogs } from "@nuxt/test-utils";
 
 describe("@shooteger/nuxt-stripe Module", async () => {
   await setup({
@@ -29,6 +29,12 @@ describe("@shooteger/nuxt-stripe Module", async () => {
       const html = await $fetch<string>("/");
 
       expect(html).toContain("pk_test123");
+    });
+
+    it("never sends the secret key to the browser", async () => {
+      const html = await $fetch<string>("/");
+
+      expect(html).not.toContain("sk_test123");
     });
   });
 
@@ -61,13 +67,16 @@ describe("@shooteger/nuxt-stripe Module", async () => {
       expect(response.version).toMatch(/^\d+\.\d+\.\d+$/);
     });
 
-    it("caches the instance per request context", async () => {
-      const [r1, r2] = await Promise.all([
-        $fetch<{ version: string }>("/api/stripe"),
-        $fetch<{ version: string }>("/api/stripe"),
-      ]);
+    it("returns the same instance for repeated calls within one request", async () => {
+      const response = await $fetch<{ sameInstanceInRequest: boolean }>("/api/stripe");
 
-      expect(r1.version).toBe(r2.version);
+      expect(response.sameInstanceInRequest).toBe(true);
+    });
+
+    it("passes server options from the module config to stripe-node", async () => {
+      const response = await $fetch<{ maxNetworkRetries: number }>("/api/stripe");
+
+      expect(response.maxNetworkRetries).toBe(3);
     });
 
     it("is auto-imported in server routes and cached on event.context", async () => {
@@ -111,6 +120,25 @@ describe("@shooteger/nuxt-stripe Module", async () => {
         name: "@shooteger/nuxt-stripe",
         configKey: "stripe",
       });
+    });
+  });
+
+  // Restarts the built server with other env vars; keep this block last
+  describe("Runtime env overrides (NUXT_* variables)", () => {
+    it("uses NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY at runtime without a rebuild", async () => {
+      await startServer({ env: { NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: "pk_test_from_env" } });
+      const html = await $fetch<string>("/");
+
+      expect(html).toContain("pk_test_from_env");
+      expect(html).not.toContain("pk_test123");
+    });
+
+    it("answers 500 with an actionable log line when the secret key is empty", async () => {
+      await startServer({ env: { NUXT_STRIPE_SECRET_KEY: "" } });
+      const response = await fetch("/api/stripe");
+
+      expect(response.status).toBe(500);
+      await expect.poll(() => getServerLogs().join("\n")).toContain("NUXT_STRIPE_SECRET_KEY");
     });
   });
 });

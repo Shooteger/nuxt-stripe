@@ -7,5 +7,7 @@ export default defineEventHandler(async (event) => {
   return {
     status: 200,
     version: stripe.VERSION,
+    maxNetworkRetries: stripe.getMaxNetworkRetries(),
+    sameInstanceInRequest: useServerStripe(event) === stripe,
   }
 })
