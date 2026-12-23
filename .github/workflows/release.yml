@@ -1,0 +1,85 @@
+# Publishes an existing version tag to npm with trusted publishing (OIDC, no npm token) and
+# provenance.
+#
+# Only started by hand. It never bumps a version, writes a changelog or creates a tag, that stays
+# with changelogen:
+#   1. locally: `pnpm release:prepare` (checks, version, changelog, tag, push, no publish)
+#   2. here: run the workflow with that tag
+# `pnpm release` still publishes from the local machine. For a version that is already on npm this
+# workflow stops before it publishes anything, so the two cannot collide.
+#
+# Needs a trusted publisher in the npm settings of the package: this repository, the workflow file
+# `release.yml` and the environment `npm`.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing git tag to publish, e.g. v3.1.0
+        required: true
+        type: string
+      dist-tag:
+        description: npm dist-tag
+        required: true
+        default: latest
+        type: choice
+        options: [latest, next, legacy]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Check tag and version
+        env:
+          TAG: ${{ inputs.tag }}
+          DIST_TAG: ${{ inputs.dist-tag }}
+        run: node scripts/check-release.mjs
+      - uses: pnpm/action-setup@v6
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run dev:prepare
+      - run: pnpm run lint
+      - run: pnpm run test
+      - run: pnpm run test:types
+      - run: pnpm run test:matrix nuxt-3.21.0 nuxt-3 nuxt-4 nuxt-4-nitro-3
+
+  publish:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      # No dependency cache here: nothing another workflow wrote may end up in the package
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
+      # `prepack` builds the module
+      - run: npm publish --provenance --access public --tag "$DIST_TAG"
+        env:
+          DIST_TAG: ${{ inputs.dist-tag }}

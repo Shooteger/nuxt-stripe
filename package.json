@@ -58,6 +58,7 @@
     "dev:build": "nuxi build playground",
     "dev:prepare": "nuxt-module-build build --stub && nuxt-module-build prepare && nuxi prepare playground && nuxi prepare test/fixtures/basic",
     "release": "pnpm run lint && pnpm run test && pnpm run test:types && pnpm run prepack && changelogen --release && pnpm publish && git push --follow-tags",
+    "release:prepare": "pnpm run lint && pnpm run test && pnpm run test:types && changelogen --release && git push --follow-tags",
     "lint": "eslint .",
     "test": "pnpm run dev:prepare && nuxt-module-build build && vitest run",
     "test:matrix": "node scripts/matrix.mjs",
