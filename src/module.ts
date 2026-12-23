@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { defineNuxtModule, createResolver, addServerImports, addServerPlugin, addTypeTemplate, useLogger } from "@nuxt/kit";
+import { defineNuxtModule, createResolver, addImports, addServerImports, addServerPlugin, addTypeTemplate, useLogger } from "@nuxt/kit";
 import type { NuxtModule } from "@nuxt/schema";
 import defu, { createDefu } from "defu";
 import type Stripe from "stripe";
@@ -139,9 +139,10 @@ const module: NuxtModule<ModuleOptions> =defineNuxtModule<ModuleOptions>({
       }
     }
 
-    nuxt.hook("imports:dirs", (dirs: string[]) => {
-      dirs.push(resolve(runtimeDir, "composables"));
-    });
+    // Not through the `imports:dirs` hook: Nuxt skips that one with `imports: { scan: false }`
+    addImports([
+      { name: "useClientStripe", from: resolve(runtimeDir, "composables/useClientStripe") },
+    ]);
 
     // Registered on nuxt.options.alias (not only in Nitro) so the alias also lands in every
     // generated tsconfig — Nuxt 4's app tsconfig type-checks server routes for typed $fetch.

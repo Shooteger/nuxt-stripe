@@ -80,12 +80,15 @@ describe('module setup', () => {
     expect(options.vite.optimizeDeps?.include?.filter(id => id === '@stripe/stripe-js')).toHaveLength(1)
   })
 
-  it('auto-imports the client composables directory', async () => {
-    const instance = await load()
-    const dirs: string[] = []
-    await instance.callHook('imports:dirs', dirs)
+  it('auto-imports useClientStripe without relying on directory scanning', async () => {
+    const instance = await load({ imports: { scan: false } })
+    const imports: { name: string, from: string }[] = []
+    await instance.callHook('imports:extend', imports as never)
 
-    expect(dirs).toContain(`${runtimeDir}/composables`)
+    expect(imports).toContainEqual(expect.objectContaining({
+      name: 'useClientStripe',
+      from: `${runtimeDir}/composables/useClientStripe`,
+    }))
   })
 
   it('registers useServerStripe as a Nitro auto-import and inlines the runtime', async () => {
