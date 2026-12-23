@@ -40,6 +40,24 @@ jobs:
       - run: pnpm run dev:prepare
       - run: pnpm run ${{ matrix.script }}
 
+  # Real builds in every render mode, opened in Chromium. Stripe is replaced by local stubs.
+  e2e:
+    name: e2e (Chromium)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps --only-shell chromium
+      - run: pnpm run test:e2e
+
   # The packed module in a real app, on every supported combination of Nuxt and Nitro. The hosts are
   # defined in scripts/matrix.mjs, `pnpm test:matrix` runs the same thing locally.
   matrix:
