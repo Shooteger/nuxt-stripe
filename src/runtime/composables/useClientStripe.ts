@@ -91,11 +91,6 @@ export function useClientStripe() {
     const _key = key ?? config.publishableKey;
     const _options = options ?? config.options;
 
-    if (!_key) {
-      console.warn("[@shooteger/nuxt-stripe] No publishable key provided. Set NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY in your .env");
-      return null;
-    }
-
     if (isSecret(_key)) {
       console.error("[@shooteger/nuxt-stripe] A secret key (sk_... / rk_...) was passed as publishable key. Stripe.js is not loaded: use your publishable key (pk_...) in the browser and roll the secret key if it was exposed.");
       return null;
@@ -112,6 +107,13 @@ export function useClientStripe() {
     } else {
       const cached = instances.get(cacheKey);
       if (cached) return cached;
+    }
+
+    // After the lookup above: `stripe.value` may have been set by hand (e.g. with a key fetched
+    // from an API), then there is an instance to return although no key is configured
+    if (!_key) {
+      console.warn("[@shooteger/nuxt-stripe] No publishable key provided. Set NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY in your .env");
+      return null;
     }
 
     const inFlight = pending.get(cacheKey);

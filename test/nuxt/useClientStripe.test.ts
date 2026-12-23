@@ -263,6 +263,27 @@ describe('useClientStripe', () => {
         config.publishableKey = key
       }
     })
+
+    it('returns an instance that was set by hand when no publishable key is configured', async () => {
+      stripeConfig().manualClientLoad = true
+      const config = stripeConfig()
+      const key = config.publishableKey
+      config.publishableKey = ''
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      try {
+        const { stripe, loadStripe } = useClientStripe()
+        // The README flow for a key that comes from an API
+        const instance = await loadStripe('pk_from_api')
+        stripe.value = instance
+
+        expect(instance).toBeInstanceOf(FakeStripe)
+        expect(await loadStripe()).toBe(instance)
+        expect(warn).not.toHaveBeenCalled()
+      }
+      finally {
+        config.publishableKey = key
+      }
+    })
   })
 
   describe('state', () => {
