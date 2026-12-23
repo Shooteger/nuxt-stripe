@@ -4,13 +4,15 @@ import { loadNuxt } from '@nuxt/kit'
 import type { Nuxt, NuxtConfig } from '@nuxt/schema'
 
 const rootDir = fileURLToPath(new URL('../fixtures/basic', import.meta.url))
+// Same module, but without the keys of `basic`, which would fill every gap
+const bareDir = fileURLToPath(new URL('../fixtures/bare', import.meta.url))
 const runtimeDir = fileURLToPath(new URL('../../src/runtime', import.meta.url))
 
 let nuxt: Nuxt | undefined
 
 // Loads the fixture with the real module installed (modules run, nothing is built)
-async function load(overrides: NuxtConfig = {}) {
-  nuxt = await loadNuxt({ cwd: rootDir, dev: false, ready: true, overrides })
+async function load(overrides: NuxtConfig = {}, cwd = rootDir) {
+  nuxt = await loadNuxt({ cwd, dev: false, ready: true, overrides })
   return nuxt
 }
 
@@ -189,6 +191,72 @@ describe('module setup', () => {
       expect(options.runtimeConfig.stripe).toHaveProperty('secretKey')
       expect(options.runtimeConfig.public.stripe).toHaveProperty('publishableKey')
       expect(options.runtimeConfig.public.stripe).toHaveProperty('options')
+    })
+  })
+
+  describe('legacy `key` (v1, @unlok-co/nuxt-stripe)', () => {
+    it.each([
+      ['module options', { stripe: { server: { key: 'sk_test_OLD' }, client: { key: 'pk_test_OLD' } } }, ['`stripe.server.key`', '`stripe.client.key`']],
+      ['runtimeConfig', { runtimeConfig: { stripe: { key: 'sk_test_OLD' }, public: { stripe: { key: 'pk_test_OLD' } } } }, ['`runtimeConfig.stripe.key`', '`runtimeConfig.public.stripe.key`']],
+    ])('moves it to the new name and warns (%s)', async (_label, overrides, sources) => {
+      let config: Nuxt['options']['runtimeConfig'] | undefined
+      const output = (await captureOutput(async () => {
+        config = (await load(overrides as unknown as NuxtConfig, bareDir)).options.runtimeConfig
+      })).join('')
+
+      expect(config?.stripe).toMatchObject({ secretKey: 'sk_test_OLD' })
+      expect(config?.public.stripe).toMatchObject({ publishableKey: 'pk_test_OLD' })
+      // Not serialized a second time
+      expect(config?.stripe).not.toHaveProperty('key')
+      expect(config?.public.stripe).not.toHaveProperty('key')
+      for (const source of sources) expect(output).toContain(source)
+      expect(output).toContain('NUXT_STRIPE_SECRET_KEY')
+      expect(output).toContain('NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY')
+      expect(output).not.toContain('_OLD')
+    })
+
+    it('prefers the new name, but a runtimeConfig key still wins over the module options', async () => {
+      let config: Nuxt['options']['runtimeConfig'] | undefined
+      await captureOutput(async () => {
+        config = (await load({
+          stripe: { server: { key: 'sk_ignored' }, client: { publishableKey: 'pk_options' } },
+          runtimeConfig: { public: { stripe: { key: 'pk_runtime_config' } } },
+        } as unknown as NuxtConfig)).options.runtimeConfig
+      })
+
+      expect(config?.stripe).toMatchObject({ secretKey: 'sk_test123' })
+      expect(config?.public.stripe).toMatchObject({ publishableKey: 'pk_runtime_config' })
+    })
+
+    // The old way to declare NUXT_PUBLIC_STRIPE_KEY: left in place, Nitro would fill it from the env
+    it('removes an empty placeholder without losing a configured key', async () => {
+      let config: Nuxt['options']['runtimeConfig'] | undefined
+      const output = await captureOutput(async () => {
+        config = (await load({ runtimeConfig: { stripe: { key: '' }, public: { stripe: { key: '' } } } } as unknown as NuxtConfig)).options.runtimeConfig
+      })
+
+      expect(config?.stripe).toMatchObject({ secretKey: 'sk_test123' })
+      expect(config?.stripe).not.toHaveProperty('key')
+      expect(config?.public.stripe).toMatchObject({ publishableKey: 'pk_test123' })
+      expect(config?.public.stripe).not.toHaveProperty('key')
+      expect(output.join('')).toContain('`runtimeConfig.stripe.key`')
+    })
+
+    it('says nothing when only the new names are used', async () => {
+      const output = await captureOutput(() => load())
+
+      expect(output.join('')).not.toContain('.key`')
+    })
+
+    // `publishableKey` is fine here, so only the check of the old field can catch it
+    it.each([
+      ['stripe.client.key', { stripe: { client: { key: 'sk_live_LEAK' } } }],
+      ['runtimeConfig.public.stripe.key', { runtimeConfig: { public: { stripe: { key: ' rk_live_LEAK' } } } }],
+    ])('still fails for a secret key in %s', async (path, overrides) => {
+      const error = await load(overrides as unknown as NuxtConfig).then(() => undefined, (e: Error) => e)
+
+      expect(error?.message).toContain(`\`${path}\` is a secret key`)
+      expect(error?.message).not.toContain('LEAK')
     })
   })
 

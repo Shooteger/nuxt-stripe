@@ -22,6 +22,7 @@ describe.each([
   { variant: 'nitropack/runtime', useServerStripe: nitro2Variant, readConfig: runtime.nitro2, other: runtime.nuxt },
 ])('useServerStripe ($variant)', ({ useServerStripe, readConfig, other }) => {
   beforeEach(() => {
+    vi.unstubAllEnvs()
     runtime.config = { stripe: { secretKey: 'sk_test_unit', options: {} } }
     other.mockReset()
     readConfig.mockReset()
@@ -64,6 +65,14 @@ describe.each([
 
     expect(() => useServerStripe(event)).toThrowError(/Set NUXT_STRIPE_SECRET_KEY/)
     expect(event.context._stripe).toBeUndefined()
+  })
+
+  it('names the new variable when only NUXT_STRIPE_KEY is set, without printing it', () => {
+    vi.stubEnv('NUXT_STRIPE_KEY', 'sk_live_from_old_env')
+    runtime.config.stripe.secretKey = ''
+
+    expect(() => useServerStripe(fakeEvent())).toThrowError(/NUXT_STRIPE_KEY is set.*rename it to NUXT_STRIPE_SECRET_KEY/)
+    expect(() => useServerStripe(fakeEvent())).not.toThrowError(/sk_live_from_old_env/)
   })
 
   it.each([

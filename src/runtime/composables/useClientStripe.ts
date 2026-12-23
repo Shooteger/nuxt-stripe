@@ -112,7 +112,7 @@ export function useClientStripe() {
     // After the lookup above: `stripe.value` may have been set by hand (e.g. with a key fetched
     // from an API), then there is an instance to return although no key is configured
     if (!_key) {
-      console.warn("[@shooteger/nuxt-stripe] No publishable key provided. Set NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY in your .env");
+      console.warn("[@shooteger/nuxt-stripe] No publishable key provided. Set NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY in your .env (the old name NUXT_PUBLIC_STRIPE_KEY is no longer read).");
       return null;
     }
 

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const runtime = vi.hoisted(() => ({ config: {} as Record<string, unknown> }))
 
@@ -21,9 +21,18 @@ describe.each(Object.entries(variants))('publishable key guard (%s)', (_variant,
   const error = vi.spyOn(console, 'error')
 
   beforeEach(() => {
+    Reflect.deleteProperty(globalThis, Symbol.for('@shooteger/nuxt-stripe:warned'))
+    vi.stubEnv('NUXT_STRIPE_KEY', undefined)
+    vi.stubEnv('NUXT_STRIPE_SECRET_KEY', undefined)
+    vi.stubEnv('NUXT_PUBLIC_STRIPE_KEY', undefined)
+    vi.stubEnv('NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY', undefined)
     runtime.config = {}
     warn.mockReset()
     error.mockReset()
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
   })
 
   it.each(['sk_live_swapped', 'sk_test_swapped', 'rk_live_swapped', 'sk_org_live_swapped', ' sk_live_padded', '\tsk_live_padded\n', 'whsec_swapped'])('stops the server when NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY is a secret key (%s)', async (key) => {
@@ -68,5 +77,26 @@ describe.each(Object.entries(variants))('publishable key guard (%s)', (_variant,
     await expect(startServer()).resolves.toBeUndefined()
     expect(warn).not.toHaveBeenCalled()
     expect(error).not.toHaveBeenCalled()
+  })
+
+  it('names the new variable for each old one that is still set', async () => {
+    vi.stubEnv('NUXT_STRIPE_KEY', 'sk_live_AAAA')
+    vi.stubEnv('NUXT_PUBLIC_STRIPE_KEY', 'pk_live_BBBB')
+    await startServer()
+
+    const messages = warn.mock.calls.map(call => String(call[0]))
+    expect(messages).toEqual([
+      expect.stringContaining('NUXT_STRIPE_KEY is set, but it is no longer read. Rename it to NUXT_STRIPE_SECRET_KEY'),
+      expect.stringContaining('NUXT_PUBLIC_STRIPE_KEY is set, but it is no longer read. Rename it to NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY'),
+    ])
+    expect(messages.join()).not.toMatch(/AAAA|BBBB/)
+  })
+
+  it('stays quiet about an old variable when the new one is set too', async () => {
+    vi.stubEnv('NUXT_STRIPE_KEY', 'sk_live_AAAA')
+    vi.stubEnv('NUXT_STRIPE_SECRET_KEY', 'sk_live_AAAA')
+    await startServer()
+
+    expect(warn).not.toHaveBeenCalled()
   })
 })

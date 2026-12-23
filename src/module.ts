@@ -23,11 +23,15 @@ type StripeConfig = ConstructorParameters<typeof Stripe>[1];
 
 export interface ServerStripeOptions {
   secretKey?: string;
+  /** @deprecated Name used by v1 and `@unlok-co/nuxt-stripe`. Use `secretKey`. */
+  key?: string;
   options?: StripeConfig;
 }
 
 export interface ClientStripeOptions {
   publishableKey?: string;
+  /** @deprecated Name used by v1 and `@unlok-co/nuxt-stripe`. Use `publishableKey`. */
+  key?: string;
   options?: StripeConstructorOptions;
   manualClientLoad?: boolean;
 }
@@ -50,6 +54,17 @@ const mergeConfig = createDefu((object, key, value) => {
     return true;
   }
 });
+
+// Moves the `key` of v1 and @unlok-co/nuxt-stripe to its current name, in place. It is always
+// removed: a leftover would be serialized a second time, and Nitro would fill it from the env.
+// Returns true when there was one.
+function renameLegacyKey(config: unknown, name: "secretKey" | "publishableKey"): boolean {
+  if (!isPlainObject(config) || !("key" in config)) return false;
+  const { key } = config;
+  delete config.key;
+  if (!config[name] && typeof key === "string") config[name] = key;
+  return true;
+}
 
 function isInstalled(id: string, rootDir: string): boolean {
   try {
@@ -115,6 +130,26 @@ const module: NuxtModule<ModuleOptions> = defineNuxtModule<ModuleOptions>({
     // is derived from that app's config, so assigning to it directly does not type-check there.
     const publicConfig = nuxt.options.runtimeConfig.public as Record<string, unknown>;
     const privateConfig = nuxt.options.runtimeConfig as Record<string, unknown>;
+
+    // Before the rename below, so the error names the field the secret is really in
+    for (const [source, config] of [["stripe.client", options.client], ["runtimeConfig.public.stripe", publicConfig.stripe]] as const) {
+      const legacyPath = findSecret((config as { key?: unknown } | undefined)?.key, "key");
+      if (legacyPath !== undefined) throw new Error(secretInPublicConfig(`${source}.${legacyPath}`));
+    }
+
+    // Each source on its own and before merging, so runtimeConfig still wins over the module options
+    const legacyKeys: [source: string, name: "secretKey" | "publishableKey", config: unknown][] = [
+      ["stripe.server", "secretKey", options.server],
+      ["runtimeConfig.stripe", "secretKey", privateConfig.stripe],
+      ["stripe.client", "publishableKey", options.client],
+      ["runtimeConfig.public.stripe", "publishableKey", publicConfig.stripe],
+    ];
+    for (const [source, name, config] of legacyKeys) {
+      if (renameLegacyKey(config, name)) {
+        const variable = name === "secretKey" ? "NUXT_STRIPE_SECRET_KEY" : "NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY";
+        logger.warn(`\`${source}.key\` is now \`${source}.${name}\` (env variable: ${variable}). The old name still works in the config, but will be removed in the next major version.`);
+      }
+    }
 
     const clientConfig = mergeConfig(
       (publicConfig.stripe ?? {}) as Partial<ClientStripeOptions>,

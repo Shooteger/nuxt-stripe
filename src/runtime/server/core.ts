@@ -26,6 +26,11 @@ interface PrivateStripeConfig {
   options?: StripeOptions
 }
 
+// Not every runtime has `process` (edge workers)
+function env(name: string): string | undefined {
+  return typeof process === 'undefined' ? undefined : process.env?.[name]
+}
+
 /**
  * Returns the Stripe instance of a request, created on the first call and cached on the event.
  * `readConfig` is only called when there is no instance yet.
@@ -48,7 +53,9 @@ export function resolveStripe(event: StripeRequestEvent, readConfig: () => unkno
   // stripe-node would throw "Neither apiKey nor config.authenticator provided" here anyway;
   // throw an error that says what to configure instead
   if (!secretKey) {
-    throw new Error('[@shooteger/nuxt-stripe] No secret key configured. Set NUXT_STRIPE_SECRET_KEY in your .env')
+    throw new Error(env('NUXT_STRIPE_KEY')
+      ? '[@shooteger/nuxt-stripe] No secret key configured. NUXT_STRIPE_KEY is set, but it is no longer read: rename it to NUXT_STRIPE_SECRET_KEY.'
+      : '[@shooteger/nuxt-stripe] No secret key configured. Set NUXT_STRIPE_SECRET_KEY in your .env')
   }
 
   // @docs — https://stripe.com/docs/api/versioning
@@ -60,13 +67,17 @@ export function resolveStripe(event: StripeRequestEvent, readConfig: () => unkno
   return stripe
 }
 
+// The guard is registered twice (see src/module.ts), but its warnings are only needed once. Not a
+// module variable: on Nuxt 5 the renderer is bundled separately and has its own copy of this file.
+const WARNED = Symbol.for('@shooteger/nuxt-stripe:warned')
+
 /**
  * Checks the runtime config when the server starts.
  *
  * The module refuses to build with a secret in its public config, but NUXT_PUBLIC_STRIPE_* is only
  * applied when the server starts. The public runtime config is rendered into every HTML response,
  * so throw instead of serving a secret key (e.g. when the two env variables were swapped on the
- * host).
+ * host). Problems that expose nothing are only logged: they must not take the whole site down.
  */
 export function guardRuntimeConfig(config: unknown): void {
   const { public: publicConfig } = (config ?? {}) as RuntimeConfigLike
@@ -76,5 +87,19 @@ export function guardRuntimeConfig(config: unknown): void {
   if (path !== undefined) {
     const source = path === 'publishableKey' ? 'NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY' : `runtimeConfig.public.stripe.${path}`
     throw new Error(`[@shooteger/nuxt-stripe] ${source} is a secret key (sk_... / rk_... / whsec_...). It would be sent to every visitor, so the server refuses to run with it. Only your publishable key (pk_...) belongs there, put the secret key in NUXT_STRIPE_SECRET_KEY.`)
+  }
+
+  const state = globalThis as { [WARNED]?: boolean }
+  if (state[WARNED]) return
+  state[WARNED] = true
+
+  // Names used by v1 and @unlok-co/nuxt-stripe
+  for (const [legacy, current] of [
+    ['NUXT_STRIPE_KEY', 'NUXT_STRIPE_SECRET_KEY'],
+    ['NUXT_PUBLIC_STRIPE_KEY', 'NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY'],
+  ] as const) {
+    if (env(legacy) && !env(current)) {
+      console.warn(`[@shooteger/nuxt-stripe] ${legacy} is set, but it is no longer read. Rename it to ${current}.`)
+    }
   }
 }
