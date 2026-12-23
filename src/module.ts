@@ -5,6 +5,7 @@ import type { NuxtModule } from "@nuxt/schema";
 import defu, { createDefu } from "defu";
 import type Stripe from "stripe";
 import type { StripeConstructorOptions } from "@stripe/stripe-js";
+import { version } from "../package.json";
 import { findSecret } from "./runtime/utils/secretKey";
 
 type StripeConfig = ConstructorParameters<typeof Stripe>[1];
@@ -81,6 +82,7 @@ function stripUnserializable(target: Record<string, unknown>, path: string): str
 const module: NuxtModule<ModuleOptions> =defineNuxtModule<ModuleOptions>({
   meta: {
     name: "@shooteger/nuxt-stripe",
+    version,
     configKey: "stripe",
     compatibility: {
       nuxt: ">=3.21.0 <5",
