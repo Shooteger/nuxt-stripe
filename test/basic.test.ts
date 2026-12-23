@@ -1,10 +1,16 @@
 import { fileURLToPath } from "node:url";
-import { describe, it, expect } from "vitest";
+import { afterAll, describe, it, expect } from "vitest";
 import { setup, $fetch, fetch, startServer, getServerLogs } from "@nuxt/test-utils";
+import type { NuxtConfig } from "@nuxt/schema";
+import { startStripeMock } from "./utils/stripeMock";
 
 describe("@shooteger/nuxt-stripe Module", async () => {
+  const stripeApi = await startStripeMock();
+  afterAll(() => stripeApi.close());
+
   await setup({
     rootDir: fileURLToPath(new URL("./fixtures/basic", import.meta.url)),
+    nuxtConfig: { stripe: { server: { options: stripeApi.options } } } as NuxtConfig,
   });
 
   describe("SSR", () => {
@@ -88,12 +94,13 @@ describe("@shooteger/nuxt-stripe Module", async () => {
   });
 
   describe("Payment API", () => {
-    it("handles Stripe errors gracefully", async () => {
+    it("sends the configured secret key and handles a Stripe error gracefully", async () => {
       const response = await $fetch<{ clientSecret: string | null; error: unknown }>("/api/create-payment-intent");
 
-      // With a fake secret key, Stripe will error — verify graceful handling
-      expect(response.clientSecret).toBeNull();
-      expect(response.error).toBeDefined();
+      expect(response).toEqual({ clientSecret: null, error: "Invalid API Key provided (local mock)" });
+      expect(stripeApi.requests).toEqual([
+        { method: "POST", path: "/v1/payment_intents", authorization: "Bearer sk_test123" },
+      ]);
     });
   });
 
