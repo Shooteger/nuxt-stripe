@@ -1,6 +1,14 @@
 import Stripe from 'stripe'
-import type { H3Event } from 'h3'
 import { useRuntimeConfig } from 'nitropack/runtime'
+
+/**
+ * The part of the H3 event that is used here. Structural on purpose: with `H3Event`, an event typed
+ * by another h3 version in the project (hoisting, a second copy) is rejected by TypeScript.
+ */
+export interface StripeRequestEvent {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  context: Record<string, any>
+}
 
 /**
  * useServerStripe composable
@@ -8,12 +16,12 @@ import { useRuntimeConfig } from 'nitropack/runtime'
  * Initializes and returns a Stripe instance for server-side usage in Nuxt.
  * Implements singleton pattern per event context to avoid unnecessary re-initializations.
  *
- * @param {H3Event} event - The H3 event object from the request handler
+ * @param {StripeRequestEvent} event - The H3 event object from the request handler
  * @returns {Stripe} - The Stripe server instance for the event context
  * @throws {Error} When no secret key is configured (NUXT_STRIPE_SECRET_KEY)
  * @throws {Error} When called without the H3 event of the current request
  */
-export const useServerStripe = (event: H3Event): Stripe => {
+export const useServerStripe = (event: StripeRequestEvent): Stripe => {
   // The instance is cached on the event, so there is nothing to work with outside a request
   // (Nitro plugins, tasks) or when the handler forgot to pass its event on
   if (!event || typeof event !== 'object' || !event.context) {
@@ -26,7 +34,7 @@ export const useServerStripe = (event: H3Event): Stripe => {
   }
 
   // `stripe` is missing when the module is not in `modules` (e.g. the runtime was imported by path)
-  const { secretKey, options } = useRuntimeConfig(event).stripe ?? {}
+  const { secretKey, options } = useRuntimeConfig(event as Parameters<typeof useRuntimeConfig>[0]).stripe ?? {}
 
   // stripe-node would throw "Neither apiKey nor config.authenticator provided" here anyway;
   // throw an error that says what to configure instead

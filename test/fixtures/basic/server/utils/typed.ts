@@ -20,6 +20,11 @@ export function handleEvent(stripeEvent: ServerStripe.Event): string | null {
   return null
 }
 
+// An event typed by another h3 version (a second copy in the project) is accepted too
+export function fromForeignEvent(event: { context: { tenant?: string }, req: Request }): ServerStripe {
+  return useServerStripe(event)
+}
+
 export function cachedOnContext(event: H3Event): ServerStripe | undefined {
   return event.context._stripe
 }
