@@ -18,10 +18,20 @@ describe('publishable key guard (Nitro plugin)', () => {
     runtime.config = {}
   })
 
-  it.each(['sk_live_swapped', 'sk_test_swapped', 'rk_live_swapped'])('stops the server when NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY is a secret key (%s)', async (key) => {
+  it.each(['sk_live_swapped', 'sk_test_swapped', 'rk_live_swapped', ' sk_live_padded', '\tsk_live_padded\n', 'whsec_swapped'])('stops the server when NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY is a secret key (%s)', async (key) => {
     runtime.config = { public: { stripe: { publishableKey: key } } }
 
     await expect(startServer()).rejects.toThrowError(/NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY is a secret key/)
+  })
+
+  it.each([
+    ['key', { key: 'sk_live_legacy' }],
+    ['secretKey', { publishableKey: 'pk_live_fine', secretKey: 'sk_live_wrong_place' }],
+    ['options.apiKey', { publishableKey: 'pk_live_fine', options: { apiKey: 'rk_live_nested' } }],
+  ])('stops the server when a secret key is in another public field (%s)', async (path, stripe) => {
+    runtime.config = { public: { stripe } }
+
+    await expect(startServer()).rejects.toThrowError(`runtimeConfig.public.stripe.${path} is a secret key`)
   })
 
   it('does not print the key in the error', async () => {
@@ -32,6 +42,7 @@ describe('publishable key guard (Nitro plugin)', () => {
 
   it.each([
     ['a publishable key', { public: { stripe: { publishableKey: 'pk_live_fine' } } }],
+    ['the full default config', { public: { stripe: { publishableKey: 'pk_live_fine', manualClientLoad: false, options: { locale: 'sk', betas: ['a'], stripeAccount: 'acct_1' } } } }],
     ['an empty key', { public: { stripe: { publishableKey: '' } } }],
     ['no stripe config', { public: {} }],
     ['no public config', {}],

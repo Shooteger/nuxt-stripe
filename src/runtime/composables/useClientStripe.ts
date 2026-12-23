@@ -2,6 +2,7 @@ import type { Stripe, StripeConstructorOptions } from "@stripe/stripe-js";
 import { useNuxtApp } from "nuxt/app";
 import { getCurrentInstance, markRaw, onMounted, ref, shallowRef } from "vue";
 import type { Ref } from "vue";
+import { isSecret } from "../utils/secretKey";
 
 interface ClientStripeConfig {
   publishableKey?: string
@@ -58,11 +59,6 @@ function stableStringify(value: unknown): string {
   });
 }
 
-// Secret (sk_) and restricted (rk_) keys must never reach the browser
-function isSecretKey(key: string): boolean {
-  return /^(?:sk|rk)_/.test(key);
-}
-
 export function useClientStripe() {
   const nuxtApp = useNuxtApp();
   const { stripe, isLoading, pending, instances } = useStore(nuxtApp);
@@ -100,7 +96,7 @@ export function useClientStripe() {
       return null;
     }
 
-    if (isSecretKey(_key)) {
+    if (isSecret(_key)) {
       console.error("[@shooteger/nuxt-stripe] A secret key (sk_... / rk_...) was passed as publishable key. Stripe.js is not loaded: use your publishable key (pk_...) in the browser and roll the secret key if it was exposed.");
       return null;
     }

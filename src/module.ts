@@ -5,6 +5,7 @@ import type { NuxtModule } from "@nuxt/schema";
 import defu, { createDefu } from "defu";
 import type Stripe from "stripe";
 import type { StripeConstructorOptions } from "@stripe/stripe-js";
+import { findSecret } from "./runtime/utils/secretKey";
 
 type StripeConfig = ConstructorParameters<typeof Stripe>[1];
 
@@ -109,9 +110,11 @@ const module: NuxtModule<ModuleOptions> =defineNuxtModule<ModuleOptions>({
     ) as ServerStripeOptions;
     privateConfig.stripe = serverConfig;
 
-    // The public runtime config is sent to every visitor: refuse to build with a secret key in it
-    if (typeof clientConfig.publishableKey === "string" && /^(?:sk|rk)_/.test(clientConfig.publishableKey)) {
-      throw new Error("[@shooteger/nuxt-stripe] `stripe.client.publishableKey` is a secret key (sk_... / rk_...). It would be exposed to the browser. Use your publishable key (pk_...) there and put the secret key in `stripe.server.secretKey` or NUXT_STRIPE_SECRET_KEY.");
+    // The public runtime config is sent to every visitor: refuse to build with a secret key anywhere
+    // in it, not only in `publishableKey` (e.g. the `key` field of v1 and @unlok-co/nuxt-stripe)
+    const secretPath = findSecret(clientConfig);
+    if (secretPath !== undefined) {
+      throw new Error(`[@shooteger/nuxt-stripe] \`stripe.client.${secretPath}\` (\`runtimeConfig.public.stripe.${secretPath}\`) is a secret key (sk_... / rk_... / whsec_...). It would be exposed to the browser. Only your publishable key (pk_...) belongs there, as \`publishableKey\`. Put the secret key in \`stripe.server.secretKey\` or NUXT_STRIPE_SECRET_KEY.`);
     }
 
     // Runtime config is serialized as JSON into the server bundle: functions vanish and class

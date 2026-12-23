@@ -165,8 +165,16 @@ describe('module setup', () => {
     it.each([
       ['module options', { stripe: { client: { publishableKey: 'sk_live_leak' } } }],
       ['runtimeConfig', { runtimeConfig: { public: { stripe: { publishableKey: 'rk_live_leak' } } } }],
-    ])('refuses to start when a secret key is set as publishable key (%s)', async (_label, overrides) => {
-      await expect(load(overrides as NuxtConfig)).rejects.toThrowError(/secret key/)
+      ['leading space', { stripe: { client: { publishableKey: ' sk_live_leak' } } }],
+      ['webhook secret', { stripe: { client: { publishableKey: 'whsec_leak' } } }],
+      ['legacy key field', { stripe: { client: { key: 'sk_live_leak' } } }],
+      ['another public field', { runtimeConfig: { public: { stripe: { secretKey: 'sk_live_leak' } } } }],
+      ['nested in the options', { stripe: { client: { options: { apiKey: 'sk_live_leak' } } } }],
+    ])('refuses to start when a secret key is in the public config (%s)', async (_label, overrides) => {
+      const error = await load(overrides as unknown as NuxtConfig).then(() => undefined, (e: Error) => e)
+
+      expect(error?.message).toMatch(/is a secret key/)
+      expect(error?.message).not.toContain('leak')
     })
 
     it('warns about server options that cannot go through the runtime config', async () => {
