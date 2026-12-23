@@ -14,6 +14,32 @@ async function load(overrides: NuxtConfig = {}) {
   return nuxt
 }
 
+// Runs `fn` and returns what was logged meanwhile
+async function captureOutput(fn: () => Promise<unknown>): Promise<string[]> {
+  const output: string[] = []
+  const capture = (chunk: unknown) => {
+    output.push(String(chunk))
+    return true
+  }
+  const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(capture)
+  const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(capture)
+  try {
+    await fn()
+  }
+  finally {
+    stderr.mockRestore()
+    stdout.mockRestore()
+  }
+  return output
+}
+
+// Vite config as the builder sees it: `extendViteConfig` works through a hook
+async function resolveViteInclude(instance: Nuxt) {
+  const config = { optimizeDeps: { include: [...instance.options.vite.optimizeDeps?.include ?? []] } }
+  await instance.callHook('vite:extend', { config, nuxt: instance } as never)
+  return config.optimizeDeps.include
+}
+
 afterEach(async () => {
   await nuxt?.close()
   nuxt = undefined
@@ -59,7 +85,8 @@ describe('module setup', () => {
   it('registers the #stripe/server alias on nuxt.options.alias (so every tsconfig gets it)', async () => {
     const { options } = await load()
 
-    expect(options.alias['#stripe/server']).toBe(`${runtimeDir}/server/services`)
+    // The fixture runs on Nitro 2; the `nuxt/server` variant is covered by scripts/matrix.mjs
+    expect(options.alias['#stripe/server']).toBe(`${runtimeDir}/server/legacy`)
   })
 
   it('transpiles the runtime directory', async () => {
@@ -69,15 +96,13 @@ describe('module setup', () => {
   })
 
   it('pre-bundles Stripe.js for the Vite dev server when it is installed', async () => {
-    const { options } = await load()
-
-    expect(options.vite.optimizeDeps?.include).toContain('@stripe/stripe-js')
+    expect(await resolveViteInclude(await load())).toContain('@stripe/stripe-js')
   })
 
   it('does not add Stripe.js to the Vite config twice', async () => {
-    const { options } = await load({ vite: { optimizeDeps: { include: ['@stripe/stripe-js'] } } })
+    const include = await resolveViteInclude(await load({ vite: { optimizeDeps: { include: ['@stripe/stripe-js'] } } }))
 
-    expect(options.vite.optimizeDeps?.include?.filter(id => id === '@stripe/stripe-js')).toHaveLength(1)
+    expect(include.filter(id => id === '@stripe/stripe-js')).toHaveLength(1)
   })
 
   it('auto-imports useClientStripe without relying on directory scanning', async () => {
@@ -91,7 +116,7 @@ describe('module setup', () => {
     }))
   })
 
-  it('registers useServerStripe as a Nitro auto-import and inlines the runtime', async () => {
+  it('registers useServerStripe as a Nitro auto-import', async () => {
     const instance = await load()
     // Other modules' nitro:config hooks run too, so give them the fields they write to
     const nitroConfig = {
@@ -107,16 +132,18 @@ describe('module setup', () => {
 
     expect(nitroConfig.imports.imports).toContainEqual(expect.objectContaining({
       name: 'useServerStripe',
-      from: `${runtimeDir}/server/services/useServerStripe`,
+      from: `${runtimeDir}/server/legacy/useServerStripe`,
     }))
-    // Existing externals settings are kept
-    expect(nitroConfig.externals.inline).toEqual(expect.arrayContaining(['other', `${runtimeDir}`]))
   })
 
-  it('registers the Nitro plugin that guards the publishable key from the environment', async () => {
+  // Both are needed: kit 4.7 skips Nitro plugins on Nuxt 5 with nitropack
+  it('registers the key guard as a Nitro plugin and as a renderer plugin', async () => {
     const { options } = await load()
+    const internal = options as unknown as { _serverPlugins?: { plugin: string }[], _rendererPlugins?: { plugin: string }[] }
+    const nitroPlugins = [...options.nitro.plugins ?? [], ...(internal._serverPlugins ?? []).map(entry => entry.plugin)]
 
-    expect(options.nitro.plugins).toContainEqual(expect.stringContaining('server/plugins/publishableKeyGuard'))
+    expect(nitroPlugins).toContain(`${runtimeDir}/server/legacy/publishableKeyGuard`)
+    expect(internal._rendererPlugins?.map(entry => entry.plugin)).toContain(`${runtimeDir}/server/plugins/publishableKeyGuard`)
   })
 
   it('adds the H3EventContext._stripe type template for both Nuxt and Nitro', async () => {
@@ -126,6 +153,7 @@ describe('module setup', () => {
     expect(template).toBeDefined()
     const contents = await template!.getContents!({} as never)
     expect(contents).toContain(`declare module 'h3'`)
+    expect(contents).toContain(`declare module 'nuxt/schema'`)
     expect(contents).toContain(`_stripe?: import('stripe').default`)
   })
 
@@ -181,22 +209,9 @@ describe('module setup', () => {
     })
 
     it('warns about server options that cannot go through the runtime config', async () => {
-      const output: string[] = []
-      const capture = (chunk: unknown) => {
-        output.push(String(chunk))
-        return true
-      }
-      const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(capture)
-      const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(capture)
-      try {
-        await load({
-          stripe: { server: { options: { httpClient: { makeRequest() {} }, timeout: 1000 } } },
-        } as NuxtConfig)
-      }
-      finally {
-        stderr.mockRestore()
-        stdout.mockRestore()
-      }
+      const output = await captureOutput(() => load({
+        stripe: { server: { options: { httpClient: { makeRequest() {} }, timeout: 1000 } } },
+      } as NuxtConfig))
 
       const warning = output.find(line => line.includes('stripe.server.options'))
       expect(warning).toContain('httpClient')
@@ -207,10 +222,8 @@ describe('module setup', () => {
       class FakeAgent {
         keepAlive = true
       }
-      const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
-      const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
       let config: unknown
-      try {
+      await captureOutput(async () => {
         const { options } = await load({
           stripe: {
             server: {
@@ -223,11 +236,7 @@ describe('module setup', () => {
           },
         } as NuxtConfig)
         config = options.runtimeConfig.stripe
-      }
-      finally {
-        stderr.mockRestore()
-        stdout.mockRestore()
-      }
+      })
 
       expect(config).toMatchObject({
         options: { appInfo: { name: 'app', version: '1.0.0' }, timeout: 1000, maxNetworkRetries: 3 },
@@ -238,20 +247,7 @@ describe('module setup', () => {
     })
 
     it('does not warn for plain server options', async () => {
-      const output: string[] = []
-      const capture = (chunk: unknown) => {
-        output.push(String(chunk))
-        return true
-      }
-      const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(capture)
-      const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(capture)
-      try {
-        await load()
-      }
-      finally {
-        stderr.mockRestore()
-        stdout.mockRestore()
-      }
+      const output = await captureOutput(() => load())
 
       expect(output.join('')).not.toContain('stripe.server.options')
     })

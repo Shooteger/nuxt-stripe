@@ -2,23 +2,31 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const runtime = vi.hoisted(() => ({ config: {} as Record<string, unknown> }))
 
-vi.mock('nitropack/runtime', () => ({
-  defineNitroPlugin: (plugin: unknown) => plugin,
-  useRuntimeConfig: () => runtime.config,
-}))
+vi.mock('nuxt/server', () => ({ useRuntimeConfig: () => runtime.config }))
+vi.mock('nitropack/runtime', () => ({ useRuntimeConfig: () => runtime.config }))
 
-// What Nitro does at startup: call the plugin with the app
-async function startServer() {
-  const { default: plugin } = await import('../../src/runtime/server/plugins/publishableKeyGuard')
-  return (plugin as unknown as (nitroApp: object) => void)({})
+const variants = {
+  'nuxt/server': () => import('../../src/runtime/server/plugins/publishableKeyGuard'),
+  'nitropack/runtime': () => import('../../src/runtime/server/legacy/publishableKeyGuard'),
 }
 
-describe('publishable key guard (Nitro plugin)', () => {
+describe.each(Object.entries(variants))('publishable key guard (%s)', (_variant, load) => {
+  // What Nitro and the renderer do: call the plugin with the app
+  async function startServer() {
+    const { default: plugin } = await load()
+    return (plugin as unknown as (app: object) => void)({})
+  }
+
+  const warn = vi.spyOn(console, 'warn')
+  const error = vi.spyOn(console, 'error')
+
   beforeEach(() => {
     runtime.config = {}
+    warn.mockReset()
+    error.mockReset()
   })
 
-  it.each(['sk_live_swapped', 'sk_test_swapped', 'rk_live_swapped', ' sk_live_padded', '\tsk_live_padded\n', 'whsec_swapped'])('stops the server when NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY is a secret key (%s)', async (key) => {
+  it.each(['sk_live_swapped', 'sk_test_swapped', 'rk_live_swapped', 'sk_org_live_swapped', ' sk_live_padded', '\tsk_live_padded\n', 'whsec_swapped'])('stops the server when NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY is a secret key (%s)', async (key) => {
     runtime.config = { public: { stripe: { publishableKey: key } } }
 
     await expect(startServer()).rejects.toThrowError(/NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY is a secret key/)
@@ -40,15 +48,25 @@ describe('publishable key guard (Nitro plugin)', () => {
     await expect(startServer()).rejects.not.toThrowError(/sk_live_swapped/)
   })
 
+  // As a renderer plugin it may run again after a failed attempt: it must not let the second one pass
+  it('keeps throwing on every call', async () => {
+    runtime.config = { public: { stripe: { publishableKey: 'sk_live_swapped' } } }
+
+    await expect(startServer()).rejects.toThrowError(/is a secret key/)
+    await expect(startServer()).rejects.toThrowError(/is a secret key/)
+  })
+
   it.each([
     ['a publishable key', { public: { stripe: { publishableKey: 'pk_live_fine' } } }],
     ['the full default config', { public: { stripe: { publishableKey: 'pk_live_fine', manualClientLoad: false, options: { locale: 'sk', betas: ['a'], stripeAccount: 'acct_1' } } } }],
     ['an empty key', { public: { stripe: { publishableKey: '' } } }],
     ['no stripe config', { public: {} }],
     ['no public config', {}],
-  ])('lets the server start with %s', async (_label, config) => {
+  ])('lets the server start silently with %s', async (_label, config) => {
     runtime.config = config
 
     await expect(startServer()).resolves.toBeUndefined()
+    expect(warn).not.toHaveBeenCalled()
+    expect(error).not.toHaveBeenCalled()
   })
 })

@@ -1,12 +1,23 @@
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { defineNuxtModule, createResolver, addImports, addServerImports, addServerPlugin, addTypeTemplate, useLogger } from "@nuxt/kit";
+import {
+  addImports,
+  addNitroPlugin,
+  addRendererPlugin,
+  addServerImports,
+  addTypeTemplate,
+  createResolver,
+  defineNuxtModule,
+  extendViteConfig,
+  resolveServerVariant,
+  useLogger,
+} from "@nuxt/kit";
 import type { NuxtModule } from "@nuxt/schema";
-import defu, { createDefu } from "defu";
+import { createDefu } from "defu";
 import type Stripe from "stripe";
 import type { StripeConstructorOptions } from "@stripe/stripe-js";
 import { version } from "../package.json";
-import { findSecret } from "./runtime/utils/secretKey";
+import { findSecret } from "./runtime/utils/secretKey.ts";
 
 type StripeConfig = ConstructorParameters<typeof Stripe>[1];
 
@@ -79,13 +90,17 @@ function stripUnserializable(target: Record<string, unknown>, path: string): str
   return removed;
 }
 
-const module: NuxtModule<ModuleOptions> =defineNuxtModule<ModuleOptions>({
+function secretInPublicConfig(...paths: string[]): string {
+  return `[@shooteger/nuxt-stripe] ${paths.map(path => `\`${path}\``).join(" / ")} is a secret key (sk_... / rk_... / whsec_...). It would be exposed to the browser. Only your publishable key (pk_...) belongs there, as \`publishableKey\`. Put the secret key in \`stripe.server.secretKey\` or NUXT_STRIPE_SECRET_KEY.`;
+}
+
+const module: NuxtModule<ModuleOptions> = defineNuxtModule<ModuleOptions>({
   meta: {
     name: "@shooteger/nuxt-stripe",
     version,
     configKey: "stripe",
     compatibility: {
-      nuxt: ">=3.21.0 <5",
+      nuxt: "^3.21.0 || ^4.0.0 || ^5.0.0-0",
     },
   },
   defaults: {
@@ -99,13 +114,14 @@ const module: NuxtModule<ModuleOptions> =defineNuxtModule<ModuleOptions>({
     // Written through untyped views: the RuntimeConfig type Nuxt generates for the consuming app
     // is derived from that app's config, so assigning to it directly does not type-check there.
     const publicConfig = nuxt.options.runtimeConfig.public as Record<string, unknown>;
+    const privateConfig = nuxt.options.runtimeConfig as Record<string, unknown>;
+
     const clientConfig = mergeConfig(
       (publicConfig.stripe ?? {}) as Partial<ClientStripeOptions>,
       options.client
     ) as ClientStripeOptions;
     publicConfig.stripe = clientConfig;
 
-    const privateConfig = nuxt.options.runtimeConfig as Record<string, unknown>;
     const serverConfig = mergeConfig(
       (privateConfig.stripe ?? {}) as Partial<ServerStripeOptions>,
       options.server
@@ -116,7 +132,7 @@ const module: NuxtModule<ModuleOptions> =defineNuxtModule<ModuleOptions>({
     // in it, not only in `publishableKey` (e.g. the `key` field of v1 and @unlok-co/nuxt-stripe)
     const secretPath = findSecret(clientConfig);
     if (secretPath !== undefined) {
-      throw new Error(`[@shooteger/nuxt-stripe] \`stripe.client.${secretPath}\` (\`runtimeConfig.public.stripe.${secretPath}\`) is a secret key (sk_... / rk_... / whsec_...). It would be exposed to the browser. Only your publishable key (pk_...) belongs there, as \`publishableKey\`. Put the secret key in \`stripe.server.secretKey\` or NUXT_STRIPE_SECRET_KEY.`);
+      throw new Error(secretInPublicConfig(`stripe.client.${secretPath}`, `runtimeConfig.public.stripe.${secretPath}`));
     }
 
     // Runtime config is serialized as JSON into the server bundle: functions vanish and class
@@ -133,12 +149,10 @@ const module: NuxtModule<ModuleOptions> =defineNuxtModule<ModuleOptions>({
     // Pre-bundle Stripe.js in dev: Vite otherwise discovers it on the first useClientStripe() call
     // and reloads the page. Only when it is installed, it is an optional peer dependency.
     if (isInstalled("@stripe/stripe-js", nuxt.options.rootDir)) {
-      nuxt.options.vite ||= {};
-      nuxt.options.vite.optimizeDeps ||= {};
-      nuxt.options.vite.optimizeDeps.include ||= [];
-      if (!nuxt.options.vite.optimizeDeps.include.includes("@stripe/stripe-js")) {
-        nuxt.options.vite.optimizeDeps.include.push("@stripe/stripe-js");
-      }
+      extendViteConfig((config) => {
+        const include = ((config.optimizeDeps ??= {}).include ??= []);
+        if (!include.includes("@stripe/stripe-js")) include.push("@stripe/stripe-js");
+      });
     }
 
     // Not through the `imports:dirs` hook: Nuxt skips that one with `imports: { scan: false }`
@@ -146,16 +160,31 @@ const module: NuxtModule<ModuleOptions> =defineNuxtModule<ModuleOptions>({
       { name: "useClientStripe", from: resolve(runtimeDir, "composables/useClientStripe") },
     ]);
 
+    // Server files exist twice: `nuxt` imports from nuxt/server (Nuxt 5, Nuxt 4 with Nitro 3),
+    // `nitro2` from nitropack/runtime (Nuxt 3, Nuxt 4 by default). Kit picks the one that fits.
+    const server = (path: string) => resolve(runtimeDir, "server", path);
+
     // Registered on nuxt.options.alias (not only in Nitro) so the alias also lands in every
     // generated tsconfig — Nuxt 4's app tsconfig type-checks server routes for typed $fetch.
-    nuxt.options.alias["#stripe/server"] = resolve(runtimeDir, "server/services");
+    const serverEntry = resolveServerVariant({ nuxt: server("services"), nitro2: server("legacy") });
+    if (serverEntry) nuxt.options.alias["#stripe/server"] = serverEntry;
 
     addServerImports([
-      { name: "useServerStripe", from: resolve(runtimeDir, "server/services/useServerStripe") },
+      {
+        name: "useServerStripe",
+        from: { nuxt: server("services/useServerStripe"), nitro2: server("legacy/useServerStripe") },
+      },
     ]);
 
-    // Covers what the check above cannot see: a secret key in NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
-    addServerPlugin(resolve(runtimeDir, "server/plugins/publishableKeyGuard"));
+    // Covers what the check above cannot see: a secret key in NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY.
+    // Both registrations are needed:
+    // - as a Nitro plugin it stops the server at startup, but @nuxt/kit 4.7 skips Nitro plugins on
+    //   Nuxt 5 with nitropack, and a secret key would be rendered into every page
+    // - as a renderer plugin it covers every host that renders pages: they answer 500 instead
+    const guard = server("plugins/publishableKeyGuard");
+    const legacyGuard = server("legacy/publishableKeyGuard");
+    addNitroPlugin({ nitro3: guard, nitro2: legacyGuard });
+    addRendererPlugin({ nuxt: guard, nitro2: legacyGuard });
 
     addTypeTemplate({
       filename: "types/nuxt-stripe.d.ts",
@@ -166,21 +195,19 @@ const module: NuxtModule<ModuleOptions> =defineNuxtModule<ModuleOptions>({
   }
 }
 
+declare module 'nuxt/schema' {
+  interface RequestEventContext {
+    /** Per-request Stripe instance cached by useServerStripe() */
+    _stripe?: import('stripe').default
+  }
+}
+
 export {}
 `,
     }, { nitro: true, nuxt: true });
-
-    nuxt.hook("nitro:config", (nitroConfig) => {
-      // `externals` is only typed when nitropack's types resolve, so don't depend on them here
-      const config = nitroConfig as { externals?: unknown };
-      config.externals = defu(
-        config.externals && typeof config.externals === "object" ? config.externals as Record<string, unknown> : {},
-        { inline: [resolve("./runtime")] }
-      );
-    });
   },
 });
 
 export default module;
 
-export * from './types'
+export * from "./types.ts"

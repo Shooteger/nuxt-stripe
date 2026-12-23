@@ -1,37 +1,37 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import Stripe from 'stripe'
 import type { H3Event } from 'h3'
-import { useServerStripe } from '../../src/runtime/server/services/useServerStripe'
+import { useServerStripe as nuxtVariant } from '../../src/runtime/server/services'
+import { useServerStripe as nitro2Variant } from '../../src/runtime/server/legacy'
 
 const runtime = vi.hoisted(() => ({
   config: { stripe: { secretKey: 'sk_test_unit', options: {} as Record<string, unknown> } },
-  useRuntimeConfig: vi.fn(),
+  nuxt: vi.fn(),
+  nitro2: vi.fn(),
 }))
 
-vi.mock('nitropack/runtime', () => ({
-  useRuntimeConfig: (...args: unknown[]) => runtime.useRuntimeConfig(...args),
-}))
+vi.mock('nuxt/server', () => ({ useRuntimeConfig: (...args: unknown[]) => runtime.nuxt(...args) }))
+vi.mock('nitropack/runtime', () => ({ useRuntimeConfig: (...args: unknown[]) => runtime.nitro2(...args) }))
 
 function fakeEvent(): H3Event {
   return { context: {} } as unknown as H3Event
 }
 
-describe('useServerStripe', () => {
+describe.each([
+  { variant: 'nuxt/server', useServerStripe: nuxtVariant, readConfig: runtime.nuxt, other: runtime.nitro2 },
+  { variant: 'nitropack/runtime', useServerStripe: nitro2Variant, readConfig: runtime.nitro2, other: runtime.nuxt },
+])('useServerStripe ($variant)', ({ useServerStripe, readConfig, other }) => {
   beforeEach(() => {
     runtime.config = { stripe: { secretKey: 'sk_test_unit', options: {} } }
-    runtime.useRuntimeConfig.mockReset()
-    runtime.useRuntimeConfig.mockImplementation(() => runtime.config)
+    other.mockReset()
+    readConfig.mockReset()
+    readConfig.mockImplementation(() => runtime.config)
   })
 
-  it('returns a stripe-node instance', () => {
+  it('returns a stripe-node instance, configured by its own runtime only', () => {
     expect(useServerStripe(fakeEvent())).toBeInstanceOf(Stripe)
-  })
-
-  it('reads the runtime config of the given event (env overrides per request)', () => {
-    const event = fakeEvent()
-    useServerStripe(event)
-
-    expect(runtime.useRuntimeConfig).toHaveBeenCalledWith(event)
+    expect(readConfig).toHaveBeenCalledTimes(1)
+    expect(other).not.toHaveBeenCalled()
   })
 
   it('passes the configured options to the Stripe constructor', () => {
@@ -48,7 +48,7 @@ describe('useServerStripe', () => {
 
     expect(useServerStripe(event)).toBe(first)
     expect(event.context._stripe).toBe(first)
-    expect(runtime.useRuntimeConfig).toHaveBeenCalledTimes(1)
+    expect(readConfig).toHaveBeenCalledTimes(1)
   })
 
   it('creates a separate instance for each request', () => {
@@ -62,7 +62,7 @@ describe('useServerStripe', () => {
     runtime.config.stripe.secretKey = secretKey as string
     const event = fakeEvent()
 
-    expect(() => useServerStripe(event)).toThrowError(/NUXT_STRIPE_SECRET_KEY/)
+    expect(() => useServerStripe(event)).toThrowError(/Set NUXT_STRIPE_SECRET_KEY/)
     expect(event.context._stripe).toBeUndefined()
   })
 
@@ -76,13 +76,13 @@ describe('useServerStripe', () => {
   })
 
   it('throws the secret key error when the module config is missing from the runtime config', () => {
-    runtime.useRuntimeConfig.mockImplementation(() => ({}))
+    readConfig.mockImplementation(() => ({}))
 
     expect(() => useServerStripe(fakeEvent())).toThrowError(/NUXT_STRIPE_SECRET_KEY/)
   })
 
   it('works without options in the runtime config', () => {
-    runtime.useRuntimeConfig.mockImplementation(() => ({ stripe: { secretKey: 'sk_test_unit' } }))
+    readConfig.mockImplementation(() => ({ stripe: { secretKey: 'sk_test_unit' } }))
 
     expect(useServerStripe(fakeEvent())).toBeInstanceOf(Stripe)
   })
@@ -93,5 +93,28 @@ describe('useServerStripe', () => {
 
     expect(() => useServerStripe(event)).toThrowError(/Config object may only contain/)
     expect(event.context._stripe).toBeUndefined()
+  })
+})
+
+// Nitro 2 applies the env per request (e.g. Cloudflare bindings), so it has to see the event.
+// `nuxt/server` has one config for all requests and takes no argument.
+describe('runtime config access', () => {
+  beforeEach(() => {
+    runtime.config = { stripe: { secretKey: 'sk_test_unit', options: {} } }
+    runtime.nuxt.mockReset().mockImplementation(() => runtime.config)
+    runtime.nitro2.mockReset().mockImplementation(() => runtime.config)
+  })
+
+  it('reads the config of the given event on Nitro 2', () => {
+    const event = fakeEvent()
+    nitro2Variant(event)
+
+    expect(runtime.nitro2).toHaveBeenCalledWith(event)
+  })
+
+  it('reads the shared config through nuxt/server', () => {
+    nuxtVariant(fakeEvent())
+
+    expect(runtime.nuxt).toHaveBeenCalledWith()
   })
 })
