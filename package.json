@@ -60,6 +60,7 @@
     "release": "pnpm run lint && pnpm run test && pnpm run test:types && pnpm run prepack && changelogen --release && pnpm publish && git push --follow-tags",
     "lint": "eslint .",
     "test": "pnpm run dev:prepare && nuxt-module-build build && vitest run",
+    "test:matrix": "node scripts/matrix.mjs",
     "test:watch": "pnpm run dev:prepare && nuxt-module-build build && vitest watch",
     "test:types": "pnpm run dev:prepare && nuxt-module-build build && vue-tsc --noEmit && vue-tsc --noEmit -p test/tsconfig.json && nuxi typecheck playground && nuxi typecheck test/fixtures/basic"
   },
