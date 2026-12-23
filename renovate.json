@@ -1,0 +1,25 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", ":semanticCommits"],
+  "minimumReleaseAge": "3 days",
+  "schedule": ["before 6am on monday"],
+  "packageRules": [
+    {
+      "description": "Peer ranges are part of the public contract and are changed by hand",
+      "matchDepTypes": ["peerDependencies", "engines"],
+      "enabled": false
+    },
+    {
+      "description": "Nuxt packages belong together",
+      "matchPackageNames": ["nuxt", "@nuxt/**"],
+      "groupName": "nuxt"
+    },
+    {
+      "description": "One pull request for everything small",
+      "matchUpdateTypes": ["minor", "patch"],
+      "matchDepTypes": ["devDependencies"],
+      "matchPackageNames": ["!nuxt", "!@nuxt/**", "!stripe", "!@stripe/stripe-js"],
+      "groupName": "dev dependencies"
+    }
+  ]
+}
