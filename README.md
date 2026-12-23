@@ -16,7 +16,7 @@ With this Nuxt module you can use Stripe easily in your client or server side. U
 - **Client-side Stripe** via `useClientStripe()` — wraps `loadStripe` with auto-load or manual mode
 - **Runtime config support** — configure via module options or `runtimeConfig`
 - **TypeScript first** — full types for both server and client
-- **Secret key safety** — a secret key in the publishable key slot fails the build or stops the server, instead of being sent to the browser
+- **Secret key safety** — a secret key anywhere in the public Stripe config fails the build or stops the server, instead of being sent to the browser
 - **Nuxt 3 and 4 compatible** — Nuxt 3.21.0 up to the latest Nuxt 4. Nuxt 5 support is planned and will follow once Nuxt 5 is stable and released
 
 ## TypeScript
@@ -145,6 +145,8 @@ Use `useServerStripe(event)` inside any server route or API handler. The Stripe 
 
 `useServerStripe` is synchronous (no `await` needed) and auto-imported in your `server/` directory. It throws if no secret key is configured or if you call it without the request's `event`, so a missing `NUXT_STRIPE_SECRET_KEY` shows up as a clear error in your server log instead of a failing Stripe request (the client only sees a generic 500). The explicit `import { useServerStripe } from "#stripe/server"` keeps working too, and `#stripe/server` resolves in all generated tsconfigs, including the app one Nuxt 4 uses for typed `$fetch`.
 
+> Do not log the Stripe instance (`console.log(stripe)`): `stripe` before 23.3.0 prints your secret key with it.
+
 ```ts
 // server/api/payment-intent.get.ts
 import { defineEventHandler } from "h3";
@@ -211,7 +213,8 @@ Things to know:
 - Calling `loadStripe` again with the same key and options returns the same instance, so you do not create a new Stripe instance on every mount.
 - Explicit options replace the configured `client.options`, they are not merged with them.
 - Use `@click="loadStripe()"` in templates. A bare `@click="loadStripe"` passes the click event as key: that is ignored at runtime, but it does not type-check.
-- A secret key (`sk_...` / `rk_...`) is never passed to Stripe.js. `loadStripe` logs an error and returns `null`. The build fails if one is set as `publishableKey` in your config, and the server refuses to start if one arrives through `NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`.
+- A secret key (`sk_...` / `rk_...`) or webhook secret (`whsec_...`) is never passed to Stripe.js. `loadStripe` logs an error and returns `null`. The build fails if one is set anywhere in the public Stripe config (`stripe.client` / `runtimeConfig.public.stripe`), and the server refuses to start if one arrives through an env variable such as `NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`.
+- If you load Stripe with a key from your API and assign it (`stripe.value = await loadStripe(key)`), `loadStripe()` without arguments returns that instance.
 - The automatic load is registered with `onMounted`, so it only happens when `useClientStripe()` is called synchronously in a component's `setup`. In plugins, middleware or after an `await`, call `loadStripe()` yourself.
 - During SSR `loadStripe()` returns `null` right away and `isLoading` stays `false`: Stripe.js only exists in the browser.
 - `stripe` and `isLoading` are shared across your app, but they are not part of the Nuxt payload (`useState`): a Stripe.js instance cannot be serialized.
