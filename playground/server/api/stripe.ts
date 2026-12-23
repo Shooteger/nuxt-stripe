@@ -3,10 +3,10 @@ import { useServerStripe } from '#stripe/server'
 
 export default defineEventHandler(async (event) => {
   const stripe = useServerStripe(event)
-  console.info('Stripe instance:', stripe)
 
+  // Never log the instance itself: stripe < 23.3 prints the secret key with it
   return {
     version: stripe.VERSION,
-    message: 'Inspect your terminal to see the full Stripe server object',
+    message: 'The Stripe server instance is ready',
   }
 })
