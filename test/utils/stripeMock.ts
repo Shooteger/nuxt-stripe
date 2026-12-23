@@ -7,17 +7,23 @@ export interface RecordedRequest {
   authorization: string | undefined
 }
 
+const WRONG_KEY = {
+  status: 401,
+  body: { error: { type: 'invalid_request_error', message: 'Invalid API Key provided (local mock)' } } as object,
+}
+
 /**
  * A local stand-in for api.stripe.com, so no test needs the network. It records every request and
- * answers like Stripe does for a wrong key. Point stripe-node at it with `options`.
+ * gives them all the same answer, by default the one of Stripe for a wrong key. Point stripe-node
+ * at it with `options`.
  */
-export async function startStripeMock() {
+export async function startStripeMock(answer = WRONG_KEY) {
   const requests: RecordedRequest[] = []
   const server = createServer((req, res) => {
     requests.push({ method: req.method ?? '', path: req.url ?? '', authorization: req.headers.authorization })
     req.resume()
-    res.writeHead(401, { 'content-type': 'application/json' })
-    res.end(JSON.stringify({ error: { type: 'invalid_request_error', message: 'Invalid API Key provided (local mock)' } }))
+    res.writeHead(answer.status, { 'content-type': 'application/json' })
+    res.end(JSON.stringify(answer.body))
   })
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
 
