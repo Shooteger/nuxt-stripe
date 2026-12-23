@@ -65,9 +65,20 @@ describe.each(Object.entries(variants))('publishable key guard (%s)', (_variant,
     await expect(startServer()).rejects.toThrowError(/is a secret key/)
   })
 
+  it('still checks for a secret key after it has logged a warning', async () => {
+    runtime.config = { stripe: { secretKey: 'sk_test_a' }, public: { stripe: { publishableKey: 'pk_live_b' } } }
+    await startServer()
+    runtime.config = { public: { stripe: { publishableKey: 'sk_live_swapped' } } }
+
+    await expect(startServer()).rejects.toThrowError(/is a secret key/)
+  })
+
   it.each([
     ['a publishable key', { public: { stripe: { publishableKey: 'pk_live_fine' } } }],
     ['the full default config', { public: { stripe: { publishableKey: 'pk_live_fine', manualClientLoad: false, options: { locale: 'sk', betas: ['a'], stripeAccount: 'acct_1' } } } }],
+    ['two keys of the same mode', { stripe: { secretKey: 'rk_test_a' }, public: { stripe: { publishableKey: 'pk_test_b' } } }],
+    ['an organization key of the same mode', { stripe: { secretKey: 'sk_org_live_a' }, public: { stripe: { publishableKey: 'pk_live_b' } } }],
+    ['keys without a known mode', { stripe: { secretKey: 'mocked' }, public: { stripe: { publishableKey: 'pk_live_b' } } }],
     ['an empty key', { public: { stripe: { publishableKey: '' } } }],
     ['no stripe config', { public: {} }],
     ['no public config', {}],
@@ -77,6 +88,30 @@ describe.each(Object.entries(variants))('publishable key guard (%s)', (_variant,
     await expect(startServer()).resolves.toBeUndefined()
     expect(warn).not.toHaveBeenCalled()
     expect(error).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['sk_test_AAAA', 'pk_live_BBBB', 'secret key is a test key', 'publishable key is a live key'],
+    ['rk_live_AAAA', 'pk_test_BBBB', 'secret key is a live key', 'publishable key is a test key'],
+    ['sk_org_live_AAAA', 'pk_test_BBBB', 'secret key is a live key', 'publishable key is a test key'],
+  ])('warns once about mixed test and live keys (%s, %s)', async (secretKey, publishableKey, ...parts) => {
+    runtime.config = { stripe: { secretKey }, public: { stripe: { publishableKey } } }
+    await startServer()
+    await startServer()
+
+    expect(warn).toHaveBeenCalledTimes(1)
+    const message = String(warn.mock.calls[0]![0])
+    for (const part of parts) expect(message).toContain(part)
+    expect(message).not.toMatch(/AAAA|BBBB/)
+  })
+
+  it('logs a publishable key in the secret slot but keeps the server up', async () => {
+    runtime.config = { stripe: { secretKey: 'pk_live_AAAA' }, public: { stripe: { publishableKey: 'pk_live_AAAA' } } }
+
+    await expect(startServer()).resolves.toBeUndefined()
+    expect(error).toHaveBeenCalledTimes(1)
+    expect(String(error.mock.calls[0]![0])).toContain('NUXT_STRIPE_SECRET_KEY')
+    expect(String(error.mock.calls[0]![0])).not.toContain('AAAA')
   })
 
   it('names the new variable for each old one that is still set', async () => {

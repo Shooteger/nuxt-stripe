@@ -75,6 +75,21 @@ describe.each([
     expect(() => useServerStripe(fakeEvent())).not.toThrowError(/sk_live_from_old_env/)
   })
 
+  it.each(['pk_test_wrong_slot', ' pk_live_wrong_slot', 'whsec_wrong_slot'])('rejects a key that cannot authenticate requests (%s), without printing it', (key) => {
+    runtime.config.stripe.secretKey = key
+    const event = fakeEvent()
+
+    expect(() => useServerStripe(event)).toThrowError(/publishable key \(pk_\.\.\.\) or a webhook secret/)
+    expect(() => useServerStripe(event)).not.toThrowError(/wrong_slot/)
+    expect(event.context._stripe).toBeUndefined()
+  })
+
+  it.each(['rk_live_restricted', 'sk_org_live_organization', 'mocked-key'])('accepts other kinds of keys (%s)', (key) => {
+    runtime.config.stripe.secretKey = key
+
+    expect(useServerStripe(fakeEvent())).toBeInstanceOf(Stripe)
+  })
+
   it.each([
     ['no argument', undefined],
     ['null', null],

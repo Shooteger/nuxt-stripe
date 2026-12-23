@@ -17,6 +17,7 @@ import { createDefu } from "defu";
 import type Stripe from "stripe";
 import type { StripeConstructorOptions } from "@stripe/stripe-js";
 import { version } from "../package.json";
+import { describeModeMismatch, isWrongSecretKey } from "./runtime/utils/keys.ts";
 import { findSecret } from "./runtime/utils/secretKey.ts";
 
 type StripeConfig = ConstructorParameters<typeof Stripe>[1];
@@ -169,6 +170,14 @@ const module: NuxtModule<ModuleOptions> = defineNuxtModule<ModuleOptions>({
     if (secretPath !== undefined) {
       throw new Error(secretInPublicConfig(`stripe.client.${secretPath}`, `runtimeConfig.public.stripe.${secretPath}`));
     }
+
+    if (isWrongSecretKey(serverConfig.secretKey)) {
+      throw new Error("[@shooteger/nuxt-stripe] `stripe.server.secretKey` (`runtimeConfig.stripe.secretKey`) is a publishable key (pk_...) or a webhook secret (whsec_...). Stripe rejects every request made with it. Put your secret key (sk_... or rk_...) there, or leave it out and set NUXT_STRIPE_SECRET_KEY.");
+    }
+
+    // Keys that only exist in the environment of the running server are checked by the guard below
+    const mismatch = describeModeMismatch(serverConfig.secretKey, clientConfig.publishableKey);
+    if (mismatch) logger.warn(mismatch);
 
     // Runtime config is serialized as JSON into the server bundle: functions vanish and class
     // instances (httpClient, httpAgent, ...) turn into plain objects that break the Stripe client

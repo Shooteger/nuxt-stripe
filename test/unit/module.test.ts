@@ -276,6 +276,33 @@ describe('module setup', () => {
       expect(error?.message).not.toContain('leak')
     })
 
+    it.each([
+      ['module options', { stripe: { server: { secretKey: 'pk_test_LEAK' } } }],
+      ['runtimeConfig', { runtimeConfig: { stripe: { secretKey: ' pk_live_LEAK' } } }],
+      ['a legacy key', { runtimeConfig: { stripe: { key: 'pk_live_LEAK' } } }],
+      ['a webhook secret', { stripe: { server: { secretKey: 'whsec_LEAK' } } }],
+    ])('refuses a key that is no secret key as secretKey (%s)', async (_label, overrides) => {
+      const error = await load(overrides as unknown as NuxtConfig).then(() => undefined, (e: Error) => e)
+
+      expect(error?.message).toMatch(/`stripe\.server\.secretKey`.* is a publishable key/)
+      expect(error?.message).not.toContain('LEAK')
+    })
+
+    it.each([
+      ['sk_test_AAAA', 'pk_live_BBBB', true],
+      ['sk_org_live_AAAA', 'pk_test_BBBB', true],
+      ['rk_live_AAAA', 'pk_live_BBBB', false],
+      // Usual setup: one key in the config, the other one only in the environment of the server
+      ['', 'pk_live_BBBB', false],
+    ])('warns about mixed test and live keys (%s, %s: %s)', async (secretKey, publishableKey, expected) => {
+      const output = (await captureOutput(() => load({
+        stripe: { server: { secretKey }, client: { publishableKey } },
+      } as NuxtConfig, bareDir))).join('')
+
+      expect(output.includes('Use two keys of the same mode')).toBe(expected)
+      expect(output).not.toMatch(/AAAA|BBBB/)
+    })
+
     it('warns about server options that cannot go through the runtime config', async () => {
       const output = await captureOutput(() => load({
         stripe: { server: { options: { httpClient: { makeRequest() {} }, timeout: 1000 } } },

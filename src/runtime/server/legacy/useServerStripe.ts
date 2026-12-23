@@ -14,6 +14,7 @@ export type { StripeRequestEvent }
  * @param {StripeRequestEvent} event - The H3 event object from the request handler
  * @returns {Stripe} - The Stripe server instance for the event context
  * @throws {Error} When no secret key is configured (NUXT_STRIPE_SECRET_KEY)
+ * @throws {Error} When the configured key is not a secret key (pk_... / whsec_...)
  * @throws {Error} When called without the H3 event of the current request
  */
 export const useServerStripe = (event: StripeRequestEvent): Stripe =>

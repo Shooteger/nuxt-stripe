@@ -1,4 +1,5 @@
 import Stripe from 'stripe'
+import { describeModeMismatch, isWrongSecretKey } from '../utils/keys'
 import { findSecret } from '../utils/secretKey'
 
 // Everything the server side does, without an import from a server runtime. Nuxt 5 (and Nuxt 4 with
@@ -58,6 +59,10 @@ export function resolveStripe(event: StripeRequestEvent, readConfig: () => unkno
       : '[@shooteger/nuxt-stripe] No secret key configured. Set NUXT_STRIPE_SECRET_KEY in your .env')
   }
 
+  if (isWrongSecretKey(secretKey)) {
+    throw new Error('[@shooteger/nuxt-stripe] The configured secret key is a publishable key (pk_...) or a webhook secret (whsec_...). Stripe rejects every request made with it. Set NUXT_STRIPE_SECRET_KEY to your secret key (sk_... or rk_...).')
+  }
+
   // @docs — https://stripe.com/docs/api/versioning
   const stripe = new Stripe(secretKey, options)
 
@@ -80,8 +85,8 @@ const WARNED = Symbol.for('@shooteger/nuxt-stripe:warned')
  * host). Problems that expose nothing are only logged: they must not take the whole site down.
  */
 export function guardRuntimeConfig(config: unknown): void {
-  const { public: publicConfig } = (config ?? {}) as RuntimeConfigLike
-  const publicStripe = (publicConfig as { stripe?: unknown } | undefined)?.stripe
+  const { stripe, public: publicConfig } = (config ?? {}) as RuntimeConfigLike
+  const publicStripe = (publicConfig as { stripe?: { publishableKey?: unknown } } | undefined)?.stripe
 
   const path = findSecret(publicStripe)
   if (path !== undefined) {
@@ -92,6 +97,14 @@ export function guardRuntimeConfig(config: unknown): void {
   const state = globalThis as { [WARNED]?: boolean }
   if (state[WARNED]) return
   state[WARNED] = true
+
+  const secretKey = (stripe as PrivateStripeConfig | undefined)?.secretKey
+  if (isWrongSecretKey(secretKey)) {
+    console.error('[@shooteger/nuxt-stripe] The configured secret key is a publishable key (pk_...) or a webhook secret (whsec_...). useServerStripe() will throw. Set NUXT_STRIPE_SECRET_KEY to your secret key (sk_... or rk_...).')
+  }
+
+  const mismatch = describeModeMismatch(secretKey, publicStripe?.publishableKey)
+  if (mismatch) console.warn(`[@shooteger/nuxt-stripe] ${mismatch}`)
 
   // Names used by v1 and @unlok-co/nuxt-stripe
   for (const [legacy, current] of [
