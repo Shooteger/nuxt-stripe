@@ -16,8 +16,8 @@ With this Nuxt module you can use Stripe easily in your client or server side. U
 - **Client-side Stripe** via `useClientStripe()` — wraps `loadStripe` with auto-load or manual mode
 - **Runtime config support** — configure via module options or `runtimeConfig`
 - **TypeScript first** — full types for both server and client
-- **Secret key safety** — a secret key anywhere in the public Stripe config fails the build or stops the server, instead of being sent to the browser
-- **Nuxt 3 and 4 compatible** — Nuxt 3.21.0 up to the latest Nuxt 4. Nuxt 5 support is planned and will follow once Nuxt 5 is stable and released
+- **Secret key safety** — a secret key anywhere in the public Stripe config fails the build or stops the server, instead of being sent to the browser. Swapped keys and mixed test and live keys are reported too
+- **Nuxt 3, 4 and 5** — one package for Nuxt 3.21.0 up to the latest Nuxt 4, and experimentally for the Nuxt 5 alpha ([supported versions](#supported-versions))
 
 ## TypeScript
 
@@ -67,7 +67,7 @@ npm install @shooteger/nuxt-stripe stripe
 
 > **Peer dependency versions:** Both stripe and @stripe/stripe-js are peer dependencies — you control which versions you use and avoid duplicate instances in your project. stripe >= 17.0.0 and @stripe/stripe-js >= 5.0.0 are supported. @stripe/stripe-js is fully optional and only needed for client-side usage.
 >
-> **Requirements:** Nuxt >= 3.21.0 and < 5 (Nuxt 3 or 4) and Node.js >= 22.19.0. Nuxt 5 support is planned and will follow once Nuxt 5 is stable and released.
+> **Requirements:** Nuxt >= 3.21.0 and Node.js >= 22.19.0, see [supported versions](#supported-versions).
 
 Add the module to your `nuxt.config.ts`:
 
@@ -76,6 +76,25 @@ export default defineNuxtConfig({
   modules: ["@shooteger/nuxt-stripe"],
 });
 ```
+
+### Supported versions
+
+CI installs, builds and runs the packed module on each of these:
+
+| Nuxt | Server | Status |
+| --- | --- | --- |
+| 3.21.0 and newer | Nitro 2 | Supported. Nuxt 3 itself is end of life since July 31, 2026 |
+| 4.x | Nitro 2 (default) | Supported |
+| 4.7 and newer | Nitro 3 (`nitro` installed) | Experimental |
+| 5.0.0-alpha | Nitro 3 (default) | Experimental |
+| 5.0.0-alpha | Nitro 2 (`nitropack` and `@nuxt/nitropack-server`) | Experimental |
+
+Experimental means: it works with the versions available today, but Nuxt 5 and Nitro 3 are prereleases and can still change in a way that breaks the module.
+
+On Nuxt 5:
+
+- Import `defineEventHandler` yourself, Nuxt 5 does not auto-import it anymore. Use `nuxt/server` (Nuxt 4.6 and newer) or `h3`. `useServerStripe(event)` accepts the event of both and is still auto-imported.
+- With `nitropack`, Nuxt logs `NUXT_B8024` and `NUXT_B1040` for this module. Both are about the released versions of `@nuxt/kit`. The secret key check works there, but it answers pages with an error 500 instead of stopping the server. `nuxt typecheck` does not find the auto-import of `useServerStripe` on this setup: import it from `#stripe/server`.
 
 ## Configuration
 
@@ -133,6 +152,20 @@ export default defineNuxtConfig({
 });
 ```
 
+### Key checks
+
+The module looks at the kind of a key, never prints it, and reports these mistakes:
+
+| Mistake | In the config | In an env variable of the running server |
+| --- | --- | --- |
+| Secret key or webhook secret anywhere in the public config | The build fails | The server does not start |
+| Publishable key (`pk_...`) or webhook secret as secret key | The build fails | Error in the log, `useServerStripe()` throws |
+| Test key and live key mixed | Warning | Warning in the log |
+
+Restricted keys (`rk_...`) and organization keys (`sk_org_...`) are treated like secret keys.
+
+### Merging
+
 Values from `runtimeConfig` win over the module options. An empty string does not count as a value, so the `""` placeholders above keep a key you set in the module options.
 
 Server `options` travel through the runtime config and must be plain data (strings, numbers, booleans, plain objects). Functions and class instances such as `httpClient` or `httpAgent` are removed, and the module warns about them at build time. If you need those, create the client yourself with `new Stripe(key, options)`.
@@ -143,7 +176,7 @@ Server `options` travel through the runtime config and must be plain data (strin
 
 Use `useServerStripe(event)` inside any server route or API handler. The Stripe instance is cached per request context, so it is only initialized once per request.
 
-`useServerStripe` is synchronous (no `await` needed) and auto-imported in your `server/` directory. It throws if no secret key is configured or if you call it without the request's `event`, so a missing `NUXT_STRIPE_SECRET_KEY` shows up as a clear error in your server log instead of a failing Stripe request (the client only sees a generic 500). The explicit `import { useServerStripe } from "#stripe/server"` keeps working too, and `#stripe/server` resolves in all generated tsconfigs, including the app one Nuxt 4 uses for typed `$fetch`.
+`useServerStripe` is synchronous (no `await` needed) and auto-imported in your `server/` directory. It throws if no secret key is configured, if the configured key is a publishable key, or if you call it without the request's `event`, so a missing `NUXT_STRIPE_SECRET_KEY` shows up as a clear error in your server log instead of a failing Stripe request (the client only sees a generic 500). The explicit `import { useServerStripe } from "#stripe/server"` keeps working too, and `#stripe/server` resolves in all generated tsconfigs, including the app one Nuxt 4 uses for typed `$fetch`.
 
 > Do not log the Stripe instance (`console.log(stripe)`): `stripe` before 23.3.0 prints your secret key with it.
 
@@ -267,72 +300,34 @@ watch(stripe, async (instance) => {
 </template>
 ```
 
+## Content Security Policy
+
+Stripe.js loads frames from Stripe and calls the Stripe API from the browser. With [`nuxt-security`](https://nuxt-security.vercel.app), allow both:
+
+```ts
+// nuxt.config.ts
+export default defineNuxtConfig({
+  modules: ["nuxt-security", "@shooteger/nuxt-stripe"],
+  security: {
+    headers: {
+      // The default `credentialless` blocks frames of other sites that do not opt in
+      crossOriginEmbedderPolicy: "unsafe-none",
+      contentSecurityPolicy: {
+        "frame-src": ["https://js.stripe.com", "https://*.js.stripe.com", "https://hooks.stripe.com"],
+        "connect-src": ["'self'", "https://api.stripe.com"],
+      },
+    },
+  },
+});
+```
+
+Add your own hosts to `connect-src` and `frame-src`, both replace the fallback to `default-src`. The script itself needs no entry: the default `script-src` of `nuxt-security` has `'strict-dynamic'`, which covers scripts added by your app. Without it, add `https://js.stripe.com` and `https://*.js.stripe.com` to `script-src`. Other Stripe products need more hosts, see [Stripe's list](https://docs.stripe.com/security/guide#content-security-policy).
+
 ## Migration
 
-### v2.x → v3.0
+[MIGRATION.md](/MIGRATION.md) covers the move from `@unlok-co/nuxt-stripe` and from v1.x and v2.x of this module.
 
-Update the package with `npm install @shooteger/nuxt-stripe@latest`, then check the points below. Most apps need no code changes.
-
-**Breaking:**
-
-- **Nuxt 3.21 or newer is required, below Nuxt 5.** Nuxt 5 support is planned and will follow once Nuxt 5 is stable and released. The declared minimum was 3.1.0 before, but the module is only verified from Nuxt 3.21 on, so the range now says that. On an older Nuxt 3, stay on v2.2.1 or update Nuxt: Nuxt does not stop the build there, it disables the module with a warning, and `useServerStripe` / `useClientStripe` are then missing at runtime.
-- **`useState('stripe-client')` and `useState('stripe-client-loading')` are gone.** The Stripe.js instance and the loading flag are no longer stored in the Nuxt payload state, because a Stripe.js instance cannot be serialized. If you read these keys directly, use the refs returned by `useClientStripe()` instead:
-
-  ```ts
-  // before
-  const stripe = useState("stripe-client");
-
-  // now
-  const { stripe, isLoading } = useClientStripe();
-  ```
-
-- **`loadStripe(key)` or `loadStripe(undefined, options)` no longer fills the shared `stripe` ref** when the key or options differ from your config. In v2.2.1 the first such call (for example with a key fetched at runtime and no `publishableKey` configured) ended up in the shared ref. Use the returned instance, or assign it yourself:
-
-  ```ts
-  const { stripe, loadStripe } = useClientStripe();
-
-  const instance = await loadStripe(keyFromApi);
-  stripe.value = instance; // only if other components should see it through `stripe`
-  ```
-
-**Fixed:**
-
-- `ServerStripe.Account`, `ServerStripe.Event` and the other namespace types resolve again (TS2702 in v2.2.1).
-- Concurrent `loadStripe()` calls all get the instance. With `manualClientLoad: true` the later callers got `null` before.
-- `stripe.value` is the Stripe.js instance itself, not a Vue proxy of it, so it is identical to what `loadStripe()` returns.
-- `@nuxt/kit` is a dependency of the module now, so it resolves in strict installs (pnpm without hoisting).
-
-**Behaviour changes:**
-
-- `useServerStripe(event)` throws a clear error when no secret key is configured or when it is called without the `event`. It only logged a warning before and then failed inside `stripe`.
-- With `manualClientLoad: true`, `loadStripe()` without arguments now fills the shared `stripe` ref. Assigning the result yourself (`stripe.value = await loadStripe()`) still works but is no longer needed.
-- `loadStripe(otherKey)` or `loadStripe(undefined, options)` after the default instance was loaded returns a separate instance for that key and options. v2.2.1 ignored the arguments there and returned the default instance. Repeated calls with the same key and options return the same instance.
-- A secret key (`sk_...` / `rk_...`) as `publishableKey` fails the build, or stops the server at startup when it comes from `NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, and `loadStripe` refuses to pass one to Stripe.js.
-- `isLoading` only describes the shared instance. Loading a separate instance (another key or other options) no longer sets it.
-- During SSR `loadStripe()` returns `null` right away without touching `isLoading`.
-- Functions and class instances in `stripe.server.options` are removed with a build warning. They were passed on as broken plain objects before.
-- In the config, an empty string in `runtimeConfig` no longer overrides a key set in the module options, and arrays in `options` are replaced instead of concatenated.
-
-### v1.x → v2.x
-
-The only breaking change is the naming of the keys. In v1 both the server and the client key were just called `key`, which was confusing. Since v2 they are called what they actually are: `secretKey` on the server and `publishableKey` on the client.
-
-In v1 you also had to wire the env variables yourself via `process.env` in the config. Since v2, Nuxt picks the keys up automatically from `NUXT_STRIPE_SECRET_KEY` and `NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` — no `process.env` in the config needed anymore.
-
-| | v1 | v2 |
-| --- | --- | --- |
-| Server key (module option / runtime config) | `server.key` | `server.secretKey` |
-| Client key (module option / runtime config) | `client.key` | `client.publishableKey` |
-| Server env variable | `STRIPE_SECRET_KEY` (manually via `process.env`) | `NUXT_STRIPE_SECRET_KEY` (picked up automatically) |
-| Client env variable | `STRIPE_PUBLISHABLE_KEY` (manually via `process.env`) | `NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` (picked up automatically) |
-
-**To upgrade:**
-
-1. Update the package: `npm install @shooteger/nuxt-stripe@latest`
-2. In your `.env` (and on your hosting provider), rename `STRIPE_SECRET_KEY` to `NUXT_STRIPE_SECRET_KEY` and `STRIPE_PUBLISHABLE_KEY` to `NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`.
-3. In your `nuxt.config.ts`, remove the `key: process.env...` lines — the keys are now read from the env variables automatically. If you still want to set them in the config, use the new names `secretKey` / `publishableKey`.
-
-That's it. The composables `useServerStripe(event)` and `useClientStripe()` work exactly the same as in v1, no code changes needed there.
+Coming from one of the first two? The old name `key` still works in the config: the module moves it to `secretKey` / `publishableKey` and logs a warning with the new name. The old env variables `NUXT_STRIPE_KEY` and `NUXT_PUBLIC_STRIPE_KEY` are not read anymore, rename them to `NUXT_STRIPE_SECRET_KEY` and `NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`.
 
 ## Development
 
@@ -355,11 +350,19 @@ pnpm test
 # Run type checks
 pnpm test:types
 
+# Install, build and run the packed module on every supported Nuxt version
+# (or only some: pnpm test:matrix nuxt-4 nuxt-5-nitro-3)
+pnpm test:matrix
+
 # Lint
 pnpm lint
 
-# Release
+# Release from this machine
 pnpm release
+
+# Or: version, changelog and tag only, then run the "Release" workflow on GitHub with the new tag.
+# It publishes with npm trusted publishing and provenance
+pnpm release:prepare
 ```
 
 ## License
