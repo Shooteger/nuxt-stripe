@@ -17,12 +17,12 @@ export default defineNuxtConfig({
 What it does:
 
 - For each route that exports `defineStripeWebhook()`: no CSRF check, no rate limit, and no check for scripts in the body. The signature of Stripe protects the route instead. The size limit stays.
-- In the Content Security Policy: it adds the addresses of Stripe.
+- In the Content Security Policy: it adds the addresses of Stripe to the directives that limit something. When neither `frame-src` nor `default-src` is set, nothing blocks Stripe there, and nothing is added.
 - No other route changes, and a rule of your own always wins.
 
 Without the option, the module changes nothing and prints what you have to add. `security: false` turns off this hint.
 
-`'auto'` leaves a webhook route alone when its rules would also apply to another route, for example for `server/api/stripe/[tenant].post.ts`. The same is true for `webhook.post.ts` next to a catch-all route such as `[...slug].ts`. Name the file `webhook.ts` in this case, then it answers every method itself. The terminal shows the reason and the rule to copy.
+`'auto'` leaves a webhook route alone when its rules would also apply to another route, for example for `server/api/stripe/[tenant].post.ts`. The same is true for a webhook next to a catch-all route such as `[...slug].ts`: Nuxt applies the rules of `/api/webhook` to `/api/Webhook` too, and the catch-all route answers that one. Move the webhook to a path that no other route matches, for example `server/routes/stripe-webhook.post.ts`. The terminal shows the reason and the rule to copy.
 
 `security: false` in a route rule has no effect, `nuxt-security` ignores it. Turn off the single checks as below.
 
@@ -54,10 +54,10 @@ These are the addresses that Stripe.js, Checkout and the Payment Element need:
 
 When your policy has no `frame-src` or `connect-src` yet, the browser uses `default-src`. A new directive replaces it, so copy the values of `default-src` into it as well. `'auto'` does this for you. Other Stripe products need more, see the [list of Stripe](https://docs.stripe.com/security/guide#content-security-policy).
 
-Two more headers can be in the way. The module never changes them. When `nuxt-security` sets them, a line in the terminal reminds you:
+Two more headers can be in the way. The module never changes them:
 
-- `Cross-Origin-Embedder-Policy`: the default `credentialless` of `nuxt-security` can block the frames of Stripe. If the form stays empty, set `crossOriginEmbedderPolicy` to `'unsafe-none'`.
-- `Cross-Origin-Opener-Policy`: Connect components open a window and need `unsafe-none`.
+- `Cross-Origin-Embedder-Policy`: the default `credentialless` of `nuxt-security` can block the frames of Stripe. If the form stays empty, set `crossOriginEmbedderPolicy` to `'unsafe-none'`. A line in the terminal reminds you.
+- `Cross-Origin-Opener-Policy`: [Connect components](./connect.md#embedded-components) open a window and need `unsafe-none`. `nuxt-security` sets `same-origin`, so set `crossOriginOpenerPolicy` to `'unsafe-none'` for their page.
 
 ## Rules for your own code
 

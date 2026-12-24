@@ -25,7 +25,7 @@ beforeEach(() => {
   answer = { status: 200, headers: {}, body: '{"received":true}' }
 })
 
-const route = (route: string, exact = true) => ({ route, exact, method: 'post', file: `/app/server${route}.post.ts` })
+const route = (route: string, exact = true) => ({ route, exact, isolated: exact, method: 'post', file: `/app/server${route}.post.ts` })
 
 function start({ mode = 'test', ...changes }: Partial<Setup> & { mode?: string } = {}) {
   const setup: Setup = {
@@ -130,7 +130,7 @@ describe('replay', () => {
   it.each([
     ['of a path that is not a webhook route', { path: '/api/admin/delete' }, {}],
     ['of a path in another form', { path: '//evil.example/api/webhook' }, {}],
-    ['of a route that another handler can answer', {}, { routes: [route('/api/webhook', false)] }],
+    ['of a route that is not exact', {}, { routes: [route('/api/webhook', false)] }],
     ['without a body', { body: undefined }, {}],
   ])('refuses a webhook %s', async (_, entry, changes) => {
     const { actions, addWebhook } = start(changes)

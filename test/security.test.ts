@@ -76,6 +76,8 @@ describe.each([
       '/api/stripe/connect/refund',
       // A webhook, but its rule would open /connect/refund too
       '/api/stripe/connect/acme',
+      // Not the webhook next to it, but a rule for that one would apply here
+      '/api/shop/Webhook',
     ])('keeps CSRF, XSS and rate limit of %s', async (path) => {
       const csrf = await csrfHeaders()
 

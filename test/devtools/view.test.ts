@@ -11,7 +11,7 @@ const overview: Overview = {
   versions: {},
   apiVersion: undefined,
   webhookSecrets: { platform: 'set' },
-  routes: [{ route: '/api/webhook', method: 'post', file: 'server/api/webhook.post.ts', exact: true }],
+  routes: [{ route: '/api/webhook', method: 'post', file: 'server/api/webhook.post.ts', exact: true, isolated: true }],
   warnings: [],
   readOnly: undefined,
 }

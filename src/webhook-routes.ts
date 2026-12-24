@@ -9,11 +9,16 @@ export interface StripeWebhookRoute {
   file: string
   /** From the file name or the handler entry, in lower case. undefined = every method */
   method: string | undefined
-  /** No other handler can answer the same path, so a route rule only affects this webhook */
+  /** The path has no variable part, and no other handler has the same one */
   exact: boolean
+  /**
+   * No other handler can answer the path, also not in another spelling. Nuxt applies a route rule for
+   * `/api/webhook` to `/api/Webhook` and `/api/webhook//` too, and those reach a catch-all route
+   */
+  isolated: boolean
 }
 
-type Handler = Omit<StripeWebhookRoute, 'exact'>
+type Handler = Omit<StripeWebhookRoute, 'exact' | 'isolated'>
 
 interface ConfiguredHandler {
   handler: string
@@ -26,10 +31,10 @@ const WEBHOOK = /^\s*export\s+default\s+defineStripeWebhook\s*[<(]/m
 
 export const isDynamic = (route: string) => /[:*]/.test(route)
 
-/** Whether a route pattern can match the path. Unsure means yes, for example for `:path+` of Nitro 3 */
+/** Whether a route pattern can match the path, in upper or lower case. Unsure means yes, for example for `:path+` of Nitro 3 */
 export function matchesRoute(pattern: string, path: string): boolean {
-  const parts = pattern.split('/')
-  const segments = path.split('/')
+  const parts = pattern.toLowerCase().split('/')
+  const segments = path.toLowerCase().split('/')
   for (const [index, part] of parts.entries()) {
     if (part.startsWith('**') || /:.*[+*?]$/.test(part)) return true
     if (index >= segments.length || (part !== segments[index] && !isDynamic(part))) return false
@@ -95,11 +100,10 @@ export async function findWebhookRoutes(nuxt: Nuxt): Promise<StripeWebhookRoute[
   const webhooks: StripeWebhookRoute[] = []
   for (const handler of handlers) {
     if (!await isWebhook(handler)) continue
-    const { route, method } = handler
-    // A handler without a method answers all of them before a dynamic route is asked
-    const isShared = handlers.some(other => other !== handler && matchesRoute(other.route, route)
-      && (other.route === route || (method !== undefined && other.method !== method)))
-    webhooks.push({ ...handler, exact: !isDynamic(route) && !isShared })
+    const { route } = handler
+    const others = handlers.filter(other => other !== handler && matchesRoute(other.route, route))
+    const exact = !isDynamic(route) && !others.some(other => other.route === route)
+    webhooks.push({ ...handler, exact, isolated: exact && !others.length })
   }
   return webhooks
 }

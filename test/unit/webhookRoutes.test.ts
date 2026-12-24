@@ -44,9 +44,9 @@ describe('findWebhookRoutes', () => {
     })
 
     expect(routes).toEqual(expect.arrayContaining([
-      { route: '/api/stripe/webhook', method: 'post', exact: true, file: 'server/api/stripe/webhook.post.ts' },
-      { route: '/api/hooks', method: undefined, exact: true, file: 'server/api/(payments)/hooks/index.ts' },
-      { route: '/stripe', method: undefined, exact: true, file: 'server/routes/stripe.js' },
+      { route: '/api/stripe/webhook', method: 'post', exact: true, isolated: true, file: 'server/api/stripe/webhook.post.ts' },
+      { route: '/api/hooks', method: undefined, exact: true, isolated: true, file: 'server/api/(payments)/hooks/index.ts' },
+      { route: '/stripe', method: undefined, exact: true, isolated: true, file: 'server/routes/stripe.js' },
     ]))
     expect(routes).toHaveLength(3)
   })
@@ -64,22 +64,23 @@ describe('findWebhookRoutes', () => {
     expect(routes.map(({ route }) => route)).toEqual(['/api/typed'])
   })
 
+  // A route rule for /api/stripe/webhook also applies to /api/stripe/Webhook and /api/stripe/webhook//,
+  // which the webhook does not answer
   it.each([
-    ['the same path with another method', 'webhook.post.ts', 'webhook.put.ts', false],
-    ['another method next to a webhook for every method', 'webhook.ts', 'webhook.put.ts', false],
-    ['a catch-all that answers the other methods', 'webhook.post.ts', '[...slug].ts', false],
-    ['a parameter that answers the other methods', 'webhook.post.ts', '[name].ts', false],
-    ['a catch-all behind a webhook for every method', 'webhook.ts', '[...slug].ts', true],
-    ['a catch-all for the same method', 'webhook.post.ts', '[...slug].post.ts', true],
-    ['a neighbour', 'webhook.post.ts', 'webhooks.put.ts', true],
-  ])('exact with %s (%s, %s): %s', async (_name, webhook, other, exact) => {
+    ['the same path with another method', 'webhook.post.ts', 'webhook.put.ts', false, false],
+    ['a catch-all for the other methods', 'webhook.post.ts', '[...slug].ts', true, false],
+    ['a catch-all for the same method', 'webhook.post.ts', '[...slug].post.ts', true, false],
+    ['a catch-all behind a webhook for every method', 'webhook.ts', '[...slug].ts', true, false],
+    ['a parameter', 'webhook.ts', '[name].ts', true, false],
+    ['a neighbour', 'webhook.post.ts', 'webhooks.put.ts', true, true],
+  ])('with %s (%s, %s): exact is %s, isolated is %s', async (_name, webhook, other, exact, isolated) => {
     const routes = await routesOf({ [`server/api/stripe/${webhook}`]: WEBHOOK, [`server/api/stripe/${other}`]: OTHER })
 
-    expect(routes).toMatchObject([{ route: '/api/stripe/webhook', exact }])
+    expect(routes).toMatchObject([{ route: '/api/stripe/webhook', exact, isolated }])
   })
 
-  it.each(['[tenant]', '[...slug]'])('is never exact for %s', async (name) => {
-    expect(await routesOf({ [`server/api/stripe/${name}.post.ts`]: WEBHOOK })).toMatchObject([{ exact: false }])
+  it.each(['[tenant]', '[...slug]'])('is neither exact nor isolated for %s', async (name) => {
+    expect(await routesOf({ [`server/api/stripe/${name}.post.ts`]: WEBHOOK })).toMatchObject([{ exact: false, isolated: false }])
   })
 
   it('reads the handlers of the config, which can also answer the path of a file', async () => {
@@ -99,8 +100,8 @@ describe('findWebhookRoutes', () => {
     })
 
     expect(routes).toEqual([
-      { route: '/api/webhook', method: 'post', exact: false, file: 'server/api/webhook.post.ts' },
-      { route: '/hook', method: 'post', exact: true, file: 'handlers/hook.ts' },
+      { route: '/api/webhook', method: 'post', exact: true, isolated: false, file: 'server/api/webhook.post.ts' },
+      { route: '/hook', method: 'post', exact: true, isolated: true, file: 'handlers/hook.ts' },
     ])
   })
 
@@ -115,6 +116,7 @@ describe('findWebhookRoutes', () => {
 describe('matchesRoute', () => {
   it.each([
     ['/api/a', '/api/a', true],
+    ['/api/A', '/api/a', true],
     ['/api/a', '/api/a/b', false],
     ['/api/a/b', '/api/a', false],
     ['/api/:x', '/api/a', true],

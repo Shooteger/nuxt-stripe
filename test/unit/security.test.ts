@@ -47,7 +47,7 @@ describe('with the real modules', () => {
 })
 
 describe('setupSecurity', () => {
-  const webhook: StripeWebhookRoute = { route: '/api/stripe/webhook', file: 'webhook.post.ts', method: 'post', exact: true }
+  const webhook: StripeWebhookRoute = { route: '/api/stripe/webhook', file: 'webhook.post.ts', method: 'post', exact: true, isolated: true }
   const csurf = { methodsToProtect: ['POST'] }
   const security = { enabled: true, rateLimiter: { tokensPerInterval: 150 }, xssValidator: { methods: ['GET', 'POST'] } }
 
@@ -82,10 +82,10 @@ describe('setupSecurity', () => {
   })
 
   it.each([
-    [{ ...webhook, route: '/api/stripe/:tenant', exact: false }, '/api/stripe/:tenant', 'every other route'],
-    [{ ...webhook, route: '/api/stripe/**:slug', exact: false }, '/api/stripe/**', 'every other route'],
-    [{ ...webhook, exact: false }, '/api/stripe/webhook', 'another handler'],
-  ])('auto does not touch a route that is not exact, and says why (%j)', (route, key, reason) => {
+    [{ ...webhook, route: '/api/stripe/:tenant', isolated: false }, '/api/stripe/:tenant', 'every other route'],
+    [{ ...webhook, route: '/api/stripe/**:slug', isolated: false }, '/api/stripe/**', 'every other route'],
+    [{ ...webhook, isolated: false }, '/api/stripe/webhook', 'another handler'],
+  ])('auto does not touch a route that is not isolated, and says why (%j)', (route, key, reason) => {
     const { warnings, rules } = run('auto', { routes: [route] })
 
     expect(rules).toEqual({})
@@ -153,11 +153,10 @@ describe('setupSecurity', () => {
       expect(run(undefined, { routes: [], runtimeConfig: csp({ ...policy, ...snippet }) }).info).toBe('')
     })
 
-    it.each(['auto', undefined] as const)('only prints Cross-Origin-Opener-Policy and Cross-Origin-Embedder-Policy (%s)', (option) => {
-      const headers = { crossOriginOpenerPolicy: 'same-origin', crossOriginEmbedderPolicy: 'credentialless' }
+    it.each(['auto', undefined] as const)('only prints Cross-Origin-Embedder-Policy (%s)', (option) => {
+      const headers = { crossOriginEmbedderPolicy: 'credentialless' }
       const { info, runtimeConfig } = run(option, { runtimeConfig: { security: { enabled: true, headers: { ...headers } } } })
 
-      expect(info).toContain('crossOriginOpenerPolicy: \'unsafe-none\'')
       expect(info).toContain('credentialless')
       expect(runtimeConfig.security).toEqual({ enabled: true, headers })
     })

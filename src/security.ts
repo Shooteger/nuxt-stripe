@@ -16,7 +16,6 @@ interface SecurityRules {
   xssValidator?: false | { methods?: string[] | string }
   headers?: false | {
     contentSecurityPolicy?: false | string | Policy
-    crossOriginOpenerPolicy?: false | string
     crossOriginEmbedderPolicy?: false | string
   }
 }
@@ -70,9 +69,9 @@ function blockingRules(nuxt: Nuxt, route: string): RouteRules {
   return blocking
 }
 
-function reasonAgainstAuto(nuxt: Nuxt, { route, exact }: StripeWebhookRoute): string | undefined {
+function reasonAgainstAuto(nuxt: Nuxt, { route, isolated }: StripeWebhookRoute): string | undefined {
   if (isDynamic(route)) return 'the rule also applies to every other route that matches this pattern'
-  if (!exact) return 'another handler answers the same path, the rule applies to it too. Without a method in its file name the webhook answers every method'
+  if (!isolated) return 'another handler, for example a catch-all route, answers this path with another method or spelling, and the rule applies to it too. Move the webhook to a path that no other handler matches'
   if ((nuxt.options.routeRules?.[route] as RouteRules | undefined)?.security === false) return 'its route rule has `security: false`, which nuxt-security ignores'
 }
 
@@ -116,7 +115,7 @@ export function setupSecurity(
     // Route rules have no names for the rest of a path
     const route = webhook.route.replace(/\*\*:\w+/, '**')
     let blocking = blockingRules(nuxt, route)
-    if (isAuto && webhook.exact && !isEmpty(blocking)) {
+    if (isAuto && webhook.isolated && !isEmpty(blocking)) {
       runWithNuxtContext(nuxt, () => extendRouteRules(route, blocking as object))
       blocking = blockingRules(nuxt, route)
     }
@@ -147,9 +146,6 @@ export function setupSecurity(
           + snippet({ security: { headers: { contentSecurityPolicy: Object.fromEntries(blocked) } } }))
       }
     }
-  }
-  if (headers.crossOriginOpenerPolicy && headers.crossOriginOpenerPolicy !== 'unsafe-none') {
-    notes.push(`Connect components need \`crossOriginOpenerPolicy: 'unsafe-none'\` on their page, it is '${headers.crossOriginOpenerPolicy}'.`)
   }
   if (headers.crossOriginEmbedderPolicy && headers.crossOriginEmbedderPolicy !== 'unsafe-none') {
     notes.push(`\`crossOriginEmbedderPolicy: '${headers.crossOriginEmbedderPolicy}'\` can block the frames of Stripe. If they stay empty, set 'unsafe-none' on the pages with payments.`)

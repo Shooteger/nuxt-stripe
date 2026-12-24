@@ -207,7 +207,7 @@ const connect = loadConnectAndInitialize({
 container.value?.append(connect.create('payments'))
 ```
 
-Run this in `onMounted`. Every client secret works once, so do not cache it. With a Content Security Policy, add `https://connect-js.stripe.com` to `script-src` and `frame-src`.
+Run this in `onMounted`. Every client secret works once, so do not cache it. With a Content Security Policy, add `https://connect-js.stripe.com` to `script-src` and `frame-src`. With `nuxt-security`, also change the [Cross-Origin-Opener-Policy](./security.md#content-security-policy).
 
 ## Webhooks
 
