@@ -129,7 +129,7 @@ Some requests never reach your handler:
 | A test event with a live key, or a live event with a test key. Stripe sends test events to live Connect endpoints too | 200, skipped |
 | No secret is set for this route. A placeholder such as `''` or `changeme` does not count: a secret starts with `whsec_` | 500 |
 
-On Cloudflare with Nitro 2, the whole body is read before the module sees it. There, the limit of Cloudflare protects your server from endless bodies, not the 2 MiB.
+On Cloudflare with Nitro 2, and on Nuxt 4 with Nitro 3, the whole body is read before the module sees it. There, only the limit of your host or proxy protects your server from endless bodies, not the 2 MiB.
 
 ## Handle each event once
 

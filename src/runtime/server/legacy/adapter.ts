@@ -3,7 +3,7 @@ import type { H3Event } from 'h3'
 import { useNitroApp, useRuntimeConfig } from 'nitropack/runtime'
 import { logHookError } from '../adapter'
 import type { ServerAdapter } from '../adapter'
-import { callHookSync, concat, readStream } from '../core'
+import { callHookSync, createBuffer, readStream } from '../core'
 import type { Hooks } from '../core'
 
 const hooks = () => useNitroApp().hooks as unknown as Hooks
@@ -18,16 +18,14 @@ function readNodeBody({ req }: H3Event['node'], maxBytes: number): Promise<Uint8
   return new Promise((resolve) => {
     // Already read or closed, there would be no `end` event
     if (!req.readable) return resolve(undefined)
-    const chunks: Uint8Array[] = []
-    let size = 0
+    const body = createBuffer(maxBytes)
     const onData = (chunk: Uint8Array) => {
-      size += chunk.byteLength
-      if (size <= maxBytes) return chunks.push(chunk)
+      if (body.add(chunk)) return
       req.off('data', onData).pause()
       resolve('too-large')
     }
     req.on('data', onData)
-      .on('end', () => resolve(concat(chunks, size)))
+      .on('end', () => resolve(body.read()))
       .on('error', () => resolve(undefined))
       .on('close', () => resolve(undefined))
   })

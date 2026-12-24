@@ -56,16 +56,13 @@ export function logRarely(level: 'warn' | 'error', code: StripeErrorCode, messag
 
 /** Reads at most `maxBytes`. `undefined`: something else has read the body, or the client is gone */
 export async function readStream(stream: ReadableStream<Uint8Array>, maxBytes: number): Promise<Uint8Array | 'too-large' | undefined> {
-  const chunks: Uint8Array[] = []
-  let size = 0
+  const body = createBuffer(maxBytes)
   try {
     const reader = stream.getReader()
     for (;;) {
       const { done, value } = await reader.read()
-      if (done) return concat(chunks, size)
-      size += value.byteLength
-      if (size > maxBytes) return 'too-large'
-      chunks.push(value)
+      if (done) return body.read()
+      if (!body.add(value)) return 'too-large'
     }
   }
   catch {
@@ -73,12 +70,24 @@ export async function readStream(stream: ReadableStream<Uint8Array>, maxBytes: n
   }
 }
 
-export function concat(chunks: Uint8Array[], size: number): Uint8Array {
-  const bytes = new Uint8Array(size)
-  let offset = 0
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset)
-    offset += chunk.byteLength
+/** Copies each chunk at once: a list of chunks with one byte each needs 200 times the memory of the body */
+export function createBuffer(maxBytes: number) {
+  let bytes = new Uint8Array(65_536)
+  let size = 0
+  return {
+    /** Returns false when the body gets too large */
+    add(chunk: Uint8Array): boolean {
+      const end = size + chunk.byteLength
+      if (end > maxBytes) return false
+      if (end > bytes.length) {
+        const larger = new Uint8Array(Math.max(end, 2 * bytes.length))
+        larger.set(bytes)
+        bytes = larger
+      }
+      bytes.set(chunk, size)
+      size = end
+      return true
+    },
+    read: () => bytes.subarray(0, size),
   }
-  return bytes
 }
