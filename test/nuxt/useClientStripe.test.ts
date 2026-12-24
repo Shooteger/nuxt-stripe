@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h, isProxy, nextTick, reactive } from 'vue'
+import { defineComponent, h, isProxy, nextTick, onMounted, reactive } from 'vue'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { useNuxtApp, useRuntimeConfig } from 'nuxt/app'
 import { useClientStripe } from '../../src/runtime/composables/useClientStripe'
@@ -426,6 +426,30 @@ describe('useClientStripe', () => {
       const instance = await load
       expect(stripe.value).toBe(instance)
       expect(isLoading.value).toBe(false)
+    })
+
+    // Nuxt ends the hydration after the `page:finish` hooks, which run later than onMounted
+    it('changes the refs as soon as a component is mounted', async () => {
+      const early = await useClientStripe().loadStripe()
+      expect(useClientStripe().stripe.value).toBeNull()
+
+      const seen: unknown[] = []
+      await mountSuspended(defineComponent({
+        setup() {
+          const { stripe, loadStripe } = useClientStripe()
+          seen.push(stripe.value)
+          onMounted(async () => {
+            const instance = await loadStripe()
+            seen.push(instance, stripe.value)
+          })
+          return () => h('div')
+        },
+      }))
+      await flush()
+
+      expect(useNuxtApp().isHydrating).toBe(true)
+      expect(seen).toEqual([null, early, early])
+      expect(useClientStripe().isLoading.value).toBe(false)
     })
 
     it('does not wait on a page that was not rendered on the server', async () => {

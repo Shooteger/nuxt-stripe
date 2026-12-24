@@ -7,6 +7,7 @@ const views = {
   IslandsPage: ['/islands'],
   LazyPage: ['/lazy'],
   SetupPage: ['/setup'],
+  MountedPage: ['/mounted'],
   AccountsPage: ['/accounts'],
 }
 

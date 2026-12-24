@@ -19,6 +19,9 @@ interface ClientStripeStore {
   // Instances loaded with another key or explicit options, so repeated calls get the same one
   // back instead of a new Stripe instance (and a new controller iframe) per call
   instances: Map<string, Stripe>
+  hydrated: boolean
+  // Changes of the refs that wait for the hydration
+  waiting: (() => void)[]
 }
 
 // Kept on the Nuxt app instance, not in useState: the Stripe.js instance is not serializable, and
@@ -33,6 +36,8 @@ function useStore(nuxtApp: object): ClientStripeStore {
     isLoading: ref(false),
     pending: new Map(),
     instances: new Map(),
+    hydrated: false,
+    waiting: [],
   };
   return host[STORE_KEY];
 }
@@ -64,16 +69,24 @@ function stableStringify(value: unknown): string {
 // renders without an instance and without a loading state, so the refs must not change before the
 // client has rendered the same.
 function afterHydration(nuxtApp: ReturnType<typeof useNuxtApp>, publish: () => void) {
-  if (nuxtApp.isHydrating && nuxtApp.payload.serverRendered) {
-    nuxtApp.hooks.hookOnce("app:suspense:resolve", publish);
-  } else {
+  const store = useStore(nuxtApp);
+  if (store.hydrated || !nuxtApp.isHydrating || !nuxtApp.payload.serverRendered) {
     publish();
+    return;
   }
+  store.waiting.push(publish);
+  if (store.waiting.length === 1) nuxtApp.hooks.hookOnce("app:suspense:resolve", () => finishHydration(store));
+}
+
+function finishHydration(store: ClientStripeStore) {
+  store.hydrated = true;
+  for (const publish of store.waiting.splice(0)) publish();
 }
 
 export function useClientStripe() {
   const nuxtApp = useNuxtApp();
-  const { stripe, isLoading, pending, instances } = useStore(nuxtApp);
+  const store = useStore(nuxtApp);
+  const { stripe, isLoading, pending, instances } = store;
 
   /**
    * Loads Stripe.js.
@@ -184,6 +197,11 @@ export function useClientStripe() {
   // Only register the auto-load when called from a component's setup; elsewhere (plugins,
   // middleware, after an `await` in setup) onMounted would just emit a Vue warning and never run.
   if (getCurrentInstance()) {
+    // Vue mounts the components of a hydrated page together, when all of them have rendered. Nuxt
+    // ends the hydration later, after the `page:finish` hooks: without this, `stripe.value` would
+    // still be null after `await loadStripe()` in the onMounted of a component.
+    onMounted(() => finishHydration(store));
+
     onMounted(async () => {
       const config = (nuxtApp.$config.public.stripe ?? {}) as ClientStripeConfig;
       if (config.manualClientLoad) return;

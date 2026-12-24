@@ -119,3 +119,12 @@ for (const { path, start } of [
     expect(await stripeJs.calls()).toHaveLength(1)
   })
 }
+
+test('stripe is set after a load in onMounted, also when a page:finish hook is slow', async ({ page, serve, stripeJs }) => {
+  const { url } = await serve('hybrid', ENV)
+
+  await open(page, `${url}/mounted`)
+  await expect(page.getByTestId('mounted')).toHaveText('same instance')
+  await expect(page.getByTestId('first')).toHaveText('instance 1 pk_test_fakeEnv')
+  expect(await stripeJs.calls()).toHaveLength(1)
+})
