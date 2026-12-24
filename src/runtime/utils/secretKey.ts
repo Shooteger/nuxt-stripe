@@ -1,6 +1,7 @@
 // Secret keys (sk_), restricted keys (rk_) and webhook signing secrets (whsec_) must never reach
 // the browser. Trimmed first: a pasted env value with a leading space is still a working key.
-const SECRET = /^(?:sk|rk|whsec)_/
+// `sk_SK` (locale) and `sk_vat` (tax ID type) are normal values.
+const SECRET = /^(?:sk|rk|whsec)_(?!(?:[A-Z]{2}|vat)$)/
 
 export function isSecret(value: unknown): boolean {
   return typeof value === 'string' && SECRET.test(value.trim())

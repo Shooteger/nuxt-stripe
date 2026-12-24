@@ -28,6 +28,7 @@ describe('publishable key guard (Nitro plugin)', () => {
     ['key', { key: 'sk_live_legacy' }],
     ['secretKey', { publishableKey: 'pk_live_fine', secretKey: 'sk_live_wrong_place' }],
     ['options.apiKey', { publishableKey: 'pk_live_fine', options: { apiKey: 'rk_live_nested' } }],
+    ['accounts.1.key', { accounts: [{ key: 'pk_live_fine' }, { key: 'sk_live_in_list' }] }],
   ])('stops the server when a secret key is in another public field (%s)', async (path, stripe) => {
     runtime.config = { public: { stripe } }
 
@@ -43,6 +44,8 @@ describe('publishable key guard (Nitro plugin)', () => {
   it.each([
     ['a publishable key', { public: { stripe: { publishableKey: 'pk_live_fine' } } }],
     ['the full default config', { public: { stripe: { publishableKey: 'pk_live_fine', manualClientLoad: false, options: { locale: 'sk', betas: ['a'], stripeAccount: 'acct_1' } } } }],
+    ['Slovak locales and tax IDs', { public: { stripe: { publishableKey: 'pk_live_fine', options: { locale: 'sk_SK' }, taxIdTypes: ['at_vat', 'sk_vat'] } } }],
+    ['sk_ inside another word', { public: { stripe: { publishableKey: 'pk_live_fine', returnPath: '/desk_paid' } } }],
     ['an empty key', { public: { stripe: { publishableKey: '' } } }],
     ['no stripe config', { public: {} }],
     ['no public config', {}],
