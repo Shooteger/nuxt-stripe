@@ -40,7 +40,7 @@ header {
 
 button {
   font: inherit;
-  margin-right: 0.5rem;
+  margin: 0 0.5rem 0.5rem 0;
   padding: 0.4rem 0.9rem;
 }
 
@@ -53,6 +53,10 @@ button {
 
 .element:empty {
   display: none;
+}
+
+.scroll {
+  overflow-x: auto;
 }
 
 table {

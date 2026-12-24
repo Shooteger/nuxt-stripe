@@ -33,6 +33,7 @@ async function send(how: 'once' | 'twice' | 'forged') {
       <button @click="refresh()">Reload</button>
     </p>
 
+    <div class="scroll">
     <table>
       <thead>
         <tr><th>Type</th><th>Secret</th><th>Account</th><th>Outcome</th><th>Status</th></tr>
@@ -47,5 +48,6 @@ async function send(how: 'once' | 'twice' | 'forged') {
         </tr>
       </tbody>
     </table>
+    </div>
   </section>
 </template>

@@ -35,8 +35,8 @@ function accountObject(accountId: string, status: keyof typeof REQUIREMENTS): St
 }
 
 function page(title: string, buttons: Record<string, string>): string {
-  return `<!doctype html><meta charset="utf-8"><title>Fake Stripe</title>
-<body style="font-family:system-ui;max-width:30rem;margin:4rem auto;color-scheme:light dark">
+  return `<!doctype html><html style="color-scheme:light dark"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Fake Stripe</title>
+<style>body{font-family:system-ui;max-width:30rem;margin:4rem auto;padding:0 1rem}button{font:inherit;padding:.4rem .9rem}</style>
 <p>Fake Stripe, only on this machine</p><h1>${title}</h1>
 <form method="post">${Object.entries(buttons).map(([value, label]) => `<p><button name="action" value="${value}">${label}</button></p>`).join('')}</form>`
 }
