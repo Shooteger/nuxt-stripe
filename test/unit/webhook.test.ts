@@ -653,6 +653,12 @@ describe.each(variants)('defineStripeWebhook ($variant)', ({ send, sendChunks, r
         expect(handler).toHaveBeenCalledTimes(1)
       })
 
+      it('still accepts the secret of the config, with its name', async () => {
+        setConfig({ webhookSecrets: { platform: '', billing: 'whsec_billing' } })
+        await deliver({ secrets: ['platform', 'billing'], on: { [TYPE]: () => {} } }, undefined, { secret: 'whsec_billing' })
+        expect(messages.at(-1)).toMatchObject({ source: 'billing', outcome: 'handled' })
+      })
+
       it('refuses every other secret', async () => {
         expect(await deliver({ on: {} }, undefined, { secret: 'whsec_other' })).toMatchObject({ status: 400 })
       })
