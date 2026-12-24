@@ -76,6 +76,7 @@ For all kinds except `customer`, `message` is a general sentence in English. No 
 | `NUXT_STRIPE_E022` | The v2 account was read without the fields that are needed here | Use `stripe.v2.core.accounts.retrieve(id, { include: ['requirements', 'configuration.merchant', 'configuration.recipient'] })`. `event.fetchRelatedObject()` is not enough |
 | `NUXT_STRIPE_E023` | Stripe refused to create the account session | See the cause below |
 | `NUXT_STRIPE_E024` | `authorize` or `components` threw something that is not an HTTP error | See the cause below. Use `createError` for 401 and 403 |
+| `NUXT_STRIPE_E025` | A Stripe client was created while the files of the server were still loading | Call `createServerStripe()` inside of a function, not at the top level of a file |
 | `NUXT_STRIPE_C001` | No publishable key is configured | Set NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY |
 | `NUXT_STRIPE_C002` | Stripe.js could not be loaded (offline, ad blocker or Content Security Policy) | Offer `retry()`, and allow https://js.stripe.com in the Content Security Policy |
 | `NUXT_STRIPE_C003` | A secret key was passed as publishable key | Use the publishable key (pk_) in the browser and roll the secret key |

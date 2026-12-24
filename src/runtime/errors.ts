@@ -138,6 +138,10 @@ export const ERRORS = {
     cause: '`authorize` or `components` threw something that is not an HTTP error',
     fix: 'See the cause below. Use `createError` for 401 and 403',
   },
+  NUXT_STRIPE_E025: {
+    cause: 'A Stripe client was created while the files of the server were still loading',
+    fix: 'Call `createServerStripe()` inside of a function, not at the top level of a file',
+  },
 
   NUXT_STRIPE_C001: {
     cause: 'No publishable key is configured',

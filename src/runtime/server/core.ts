@@ -1,5 +1,6 @@
 import type Stripe from 'stripe'
 import { logHookError } from './adapter'
+import { NuxtStripeError } from '../errors'
 import type { StripeErrorCode } from '../errors'
 
 // What the files of the server side share, without an import from a server runtime. Nuxt 5 (and
@@ -29,7 +30,16 @@ export interface Hooks {
 }
 
 /** Runs the handlers in the same tick. A handler that fails is logged */
-export function callHookSync(hooks: Hooks, name: string, payload: unknown): void {
+export function callHookSync(getHooks: () => Hooks, name: string, payload: unknown): void {
+  let hooks: Hooks
+  try {
+    hooks = getHooks()
+  }
+  catch (cause) {
+    // The files of the server still load, and Nitro creates its app after them
+    throw new NuxtStripeError('NUXT_STRIPE_E025', undefined, { cause })
+  }
+
   const call = (handler: Hook) => {
     try {
       Promise.resolve(handler(payload)).catch(error => logHookError(name, error))

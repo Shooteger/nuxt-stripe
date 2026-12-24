@@ -19,6 +19,8 @@ export const runtime = {
   configReads: { nuxt: [] as unknown[][], nitro2: [] as unknown[][] },
   /** Nuxt 5 with nitropack: `nuxt/server` has the hooks of Nitro 2 */
   isNuxtOnNitro2: false,
+  /** Asks the server for its hooks */
+  hooksOf: <T>(server: () => T): T => server(),
   hook(name: string, handler: Hook): void {
     nitroHooks.set(name, [...(nitroHooks.get(name) ?? []), handler])
     if (nuxtHooks) unregister.push(nuxtHooks.hook(name, handler))
@@ -36,7 +38,7 @@ export function mockNuxtServer(original: typeof import('nuxt/server')): object {
   nuxtHooks = original.useServerHooks() as unknown as typeof nuxtHooks
   return {
     ...original,
-    useServerHooks: () => runtime.isNuxtOnNitro2 ? nitropackRuntime.useNitroApp().hooks : original.useServerHooks(),
+    useServerHooks: () => runtime.isNuxtOnNitro2 ? nitropackRuntime.useNitroApp().hooks : runtime.hooksOf(original.useServerHooks),
     useRuntimeConfig: (...args: unknown[]) => {
       runtime.configReads.nuxt.push(args)
       return runtime.config
@@ -50,7 +52,7 @@ export const nitropackRuntime = {
     return runtime.config
   },
   // Like hookable: `callHook` starts in a later tick, `callHookWith` right away
-  useNitroApp: () => ({
+  useNitroApp: () => runtime.hooksOf(() => ({
     hooks: {
       async callHook(name: string, payload: unknown) {
         await Promise.resolve()
@@ -59,7 +61,7 @@ export const nitropackRuntime = {
       callHookWith: (caller: (hooks: Hook[], args: unknown[]) => unknown, name: string, ...args: unknown[]) =>
         caller([...(nitroHooks.get(name) ?? [])], args),
     },
-  }),
+  })),
 }
 
 /** Everything the server side has logged, as one text */

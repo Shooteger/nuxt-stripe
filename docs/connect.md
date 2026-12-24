@@ -63,7 +63,7 @@ Every request of this client runs on the given account:
 - From `stripe` 22 on, this call reads the object as parameters instead of options. The module blocks it.
 - `stripe` 20 drops `stripeAccount` without an error when it is in the parameters of `rawRequest()`, and the request runs on your platform.
 
-Outside of a request, for example in a task or a queue, use `createServerStripe({ stripeAccount })`.
+Outside of a request, for example in a task or a queue, use `createServerStripe({ stripeAccount })`. Call it inside of a function: at the top level of a file, the server is not ready yet.
 
 A client that you create with `new Stripe()` has none of these checks. Organization keys (`sk_org_…`) together with `stripeAccount` are not supported.
 

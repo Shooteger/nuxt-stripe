@@ -46,7 +46,7 @@ export const adapter: ServerAdapter<H3Event> = {
   method: event => event.method,
   path: event => event.path.split('?')[0]!,
   isHttpError: error => isError(error),
-  callHookSync: (name, payload) => callHookSync(hooks(), name, payload),
+  callHookSync: (name, payload) => callHookSync(hooks, name, payload),
   async callHook(name, payload) {
     try {
       await hooks().callHook(name, payload)

@@ -51,6 +51,14 @@ describe.each([
       expect(createServerStripe()).toBe(createServerStripe())
     })
 
+    // Nitro has no app yet while its files still load
+    it('says what to do when the client is created at the top level of a file', () => {
+      vi.spyOn(runtime, 'hooksOf').mockImplementation(() => {
+        throw new ReferenceError('Cannot access \'nitroApp\' before initialization')
+      })
+      expect(() => createServerStripe()).toThrowError(/NUXT_STRIPE_E025/)
+    })
+
     it('does not break the client when it throws or rejects', async () => {
       runtime.hook('stripe:client', ({ stripeAccount }: StripeClientHook) => {
         if (!stripeAccount) throw new Error('first')
