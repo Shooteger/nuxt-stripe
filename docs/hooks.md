@@ -31,7 +31,7 @@ Good to know:
 - `status` of a request is `0` when Stripe did not answer or the module has blocked the request.
 - `outcome` is `handled`, `unhandled`, `duplicate`, `skipped`, `invalid`, `busy`, `retry` or `failed`.
 - **`error` of a failed webhook is your original error. It can contain data of your customers.** Filter it before you send it to another service. The other fields contain no keys and no bodies.
-- A hook that throws is logged and changes nothing.
-- The webhook hooks are awaited. `stripe:request` is not, so slow work in it can be cut off on edge runtimes. `stripe:client` has to be synchronous.
+- A hook that throws is logged and changes nothing in your request. Further handlers of the same hook may not run then.
+- The webhook hooks are awaited. `stripe:request` is not, so slow work in it can be cut off on edge runtimes. A `stripe:client` handler has to be synchronous: the client is handed out right after it.
 
 Do not call `stripe.on('request', …)` in a route. All requests share one client, so each call would add a listener for the whole server.

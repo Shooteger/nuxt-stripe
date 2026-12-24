@@ -173,4 +173,4 @@ useStripeElements({
 })
 ```
 
-While `stripeAccount` is empty, nothing loads. The form never falls back to the account of the platform. See [Connect](./connect.md).
+While `stripeAccount` is empty, nothing loads. The form never falls back to the account of the platform. Change the client secret and the account together, as above. With the old secret on the new account, the form shows `NUXT_STRIPE_C008`. See [Connect](./connect.md).

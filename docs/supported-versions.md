@@ -8,7 +8,7 @@
 | 5 alpha | Nitro 3 (default) | Experimental |
 | 5 alpha | Nitro 2 (`nitropack` and `@nuxt/nitropack-server`) | Experimental |
 
-Each of these is built and started in CI with the packed module. Experimental means that it works today, but Nuxt 5 and Nitro 3 are prereleases and can change.
+Each of these is built and started in CI with the packed module, 3.21 with the oldest supported Stripe packages. Experimental means that it works today, but Nuxt 5 and Nitro 3 are prereleases and can change.
 
 | Package | Versions |
 | --- | --- |

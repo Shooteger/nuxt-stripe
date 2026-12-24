@@ -22,7 +22,11 @@ What it does:
 
 Without the option, the module changes nothing and prints what you have to add. `security: false` turns off this hint.
 
-`'auto'` leaves a webhook route alone when its rules would also apply to another route, for example for `server/api/stripe/[tenant].post.ts`. Then the terminal shows the reason and the rule to copy. When you wrap `defineStripeWebhook()` in a function of your own, the module does not find the route. Add the rules yourself:
+`'auto'` leaves a webhook route alone when its rules would also apply to another route, for example for `server/api/stripe/[tenant].post.ts`. The same is true for `webhook.post.ts` next to a catch-all route such as `[...slug].ts`. Name the file `webhook.ts` in this case, then it answers every method itself. The terminal shows the reason and the rule to copy.
+
+`security: false` in a route rule has no effect, `nuxt-security` ignores it. Turn off the single checks as below.
+
+When you wrap `defineStripeWebhook()` in a function of your own, the module does not find the route. Add the rules yourself:
 
 ```ts
 // file: nuxt.config.ts
@@ -43,14 +47,14 @@ These are the addresses that Stripe.js, Checkout and the Payment Element need:
 
 | Directive | Add |
 | --- | --- |
-| `script-src` | `https://js.stripe.com` |
-| `frame-src` | `https://js.stripe.com`, `https://hooks.stripe.com` |
+| `script-src` | `https://js.stripe.com`, `https://*.js.stripe.com` |
+| `frame-src` | `https://js.stripe.com`, `https://*.js.stripe.com`, `https://hooks.stripe.com` |
 | `connect-src` | `https://api.stripe.com` |
 | `img-src` | `https://*.stripe.com` |
 
-When your policy has no `frame-src` or `connect-src` yet, the browser uses `default-src`. A new directive replaces it, so copy the values of `default-src` into it as well. Other Stripe products need more, see the [list of Stripe](https://docs.stripe.com/security/guide#content-security-policy).
+When your policy has no `frame-src` or `connect-src` yet, the browser uses `default-src`. A new directive replaces it, so copy the values of `default-src` into it as well. `'auto'` does this for you. Other Stripe products need more, see the [list of Stripe](https://docs.stripe.com/security/guide#content-security-policy).
 
-Two more headers can be in the way. The module never changes them:
+Two more headers can be in the way. The module never changes them. When `nuxt-security` sets them, a line in the terminal reminds you:
 
 - `Cross-Origin-Embedder-Policy`: the default `credentialless` of `nuxt-security` can block the frames of Stripe. If the form stays empty, set `crossOriginEmbedderPolicy` to `'unsafe-none'`.
 - `Cross-Origin-Opener-Policy`: Connect components open a window and need `unsafe-none`.

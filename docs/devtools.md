@@ -4,7 +4,7 @@ While you develop, the module helps in three places. Nothing of it is part of a 
 
 ## Terminal
 
-On every version of Nuxt, the module prints warnings with a [code](./errors.md) and the `stripe listen` command for each of your webhook routes.
+When you run `nuxt dev`, the module prints warnings with a [code](./errors.md) and the `stripe listen` command for each of your webhook routes.
 
 ## Panel
 
@@ -17,7 +17,9 @@ The [Nuxt DevTools](https://devtools.nuxt.com) 4 have a tab called Stripe:
 | Requests | Each request to Stripe with its account and request id. Warns when an account seems to be missing and when a request runs twice |
 | Test cards | Card numbers by scenario |
 
-The panel needs DevTools 4, which come with current versions of Nuxt 4. Older versions only have the terminal.
+The panel needs `@nuxt/devtools` 4. Newer versions of Nuxt do not install it by themselves any more, then add it: `pnpm add -D @nuxt/devtools`. With older DevTools there is only the terminal.
+
+Each list keeps the last 200 entries and shows the newest 50. They are gone when you restart the dev server.
 
 Sending an event again does not contact Stripe. The module signs the stored event and posts it to your local route. This skips the event store, so your handler really runs again.
 
@@ -25,13 +27,13 @@ It only works when all of this is true. Otherwise the terminal says why it does 
 
 - The secret key is a test key.
 - The dev server listens on your own machine only (no `--host`, no public `allowedHosts`).
-- `devtools.disableAuthorization` is not set.
+- The authorization of the DevTools is on: no `devtools.disableAuthorization`, no `clientAuth: false` in the Vite DevTools.
 
 With a live key you can still read, but nothing can be sent.
 
 ## Tools for coding agents
 
-The DevTools have an MCP endpoint. The module adds four tools to it:
+The DevTools have an MCP endpoint. The module adds four tools to it. Many agents show the names with `_` instead of `:`.
 
 | Tool | |
 | --- | --- |

@@ -61,6 +61,7 @@ Every request of this client runs on the given account:
 
 - With the value `undefined`, that request runs on your platform. The Stripe SDK gives no way to notice it.
 - From `stripe` 22 on, this call reads the object as parameters instead of options. The module blocks it.
+- `stripe` 20 drops `stripeAccount` without an error when it is in the parameters of `rawRequest()`, and the request runs on your platform.
 
 Outside of a request, for example in a task or a queue, use `createServerStripe({ stripeAccount })`.
 
@@ -206,7 +207,7 @@ const connect = loadConnectAndInitialize({
 container.value?.append(connect.create('payments'))
 ```
 
-Run this in `onMounted`. Every client secret works once, so do not cache it.
+Run this in `onMounted`. Every client secret works once, so do not cache it. With a Content Security Policy, add `https://connect-js.stripe.com` to `script-src` and `frame-src`.
 
 ## Webhooks
 

@@ -110,7 +110,7 @@ test('shows a declined card and accepts the next one', async ({ page }) => {
 })
 ```
 
-`{ fail: true }` blocks the script like an ad blocker does. `{ loadError: { … } }` lets the form report an error. The server still needs `createStripeMock()`.
+After a redirect, `retrievePaymentIntent()` of the stub reports `succeeded`. `{ fail: true }` blocks the script like an ad blocker does. `{ loadError: { … } }` lets the form report an error. The server still needs `createStripeMock()`.
 
 The real form is worth a test by hand before a release, with test keys and the [test cards](https://docs.stripe.com/testing) of Stripe.
 

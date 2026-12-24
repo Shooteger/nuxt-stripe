@@ -100,7 +100,7 @@ Metadata is written by the account that owns the payment. On a platform, every s
 
 Stripe repeats for up to three days on live endpoints. The answer never contains your error message, it is in the log of your server.
 
-Use `retryLater()` when nothing is broken and it is only too early, for example because your order is not saved yet. It does not count as an error in your [monitoring](./hooks.md).
+Use `retryLater()` when nothing is broken and it is only too early, for example because your order is not saved yet. It does not count as an error in your [monitoring](./hooks.md). Throw it: when a handler returns it, the event counts as handled.
 
 ```ts
 // file: server/api/webhooks/subscriptions.post.ts
@@ -128,6 +128,8 @@ Some requests never reach your handler:
 | The body is larger than 2 MiB | 413 |
 | A test event with a live key, or a live event with a test key. Stripe sends test events to live Connect endpoints too | 200, skipped |
 | No secret is set for this route | 500 |
+
+On Cloudflare with Nitro 2, the whole body is read before the module sees it. There, the limit of Cloudflare protects your server from endless bodies, not the 2 MiB.
 
 ## Handle each event once
 
