@@ -93,7 +93,7 @@ const MODES: Record<string, [label: string, color: Color]> = {
 /** The parts of a message of this module before and after its fix */
 function splitMessage(code: StripeErrorCode, message: string): [problem: string, rest: string] {
   const [before, after = ''] = message.split(` Fix: ${ERRORS[code].fix}.`)
-  return [before!.replace(`${code}: `, ''), after]
+  return [before!.split(`${code}: `).at(-1)!, after]
 }
 
 function overviewTab({ overview, listen }: PanelData): Node {

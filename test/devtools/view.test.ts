@@ -3,7 +3,7 @@ import type { Overview } from '../../src/devtools/agent'
 import { createState } from '../../src/devtools/state'
 import { buildPanel } from '../../src/devtools/view'
 import type { PanelData } from '../../src/devtools/view'
-import { stripeMessage } from '../../src/runtime/errors'
+import { formatStripeMessage, stripeMessage } from '../../src/runtime/errors'
 
 const overview: Overview = {
   mode: 'test',
@@ -63,6 +63,12 @@ describe('buildPanel', () => {
     expect(code).toContain('{ "routeRules": {} }')
     expect(texts).toContainEqual(expect.stringMatching(/^A webhook route .* \(route: \/api\/webhook\)\.$/))
     expect(texts.join()).not.toContain('routeRules')
+  })
+
+  it('shows an error of this module without its name', () => {
+    const { texts } = build({ webhooks: webhooks({ outcome: 'failed', status: 500, code: 'NUXT_STRIPE_E010', error: formatStripeMessage('NUXT_STRIPE_E010', { unusable: 'connect' }) }) })
+
+    expect(texts).toContain('There is no usable webhook secret for this route (unusable: connect).')
   })
 
   it('has a replay button only for webhooks that can be sent again', () => {

@@ -9,6 +9,7 @@ export type RequestEntry = Message<'request'> & { key: string }
 
 const MAX_ENTRIES = 200
 const MAX_TEXT = 300
+const SEGMENT = /^[\w.-]{0,80}$/
 
 /** Makes a text from the server safe to show and to pass to an agent */
 export function redact(text: string): string {
@@ -20,6 +21,9 @@ export function redact(text: string): string {
     .replace(/[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028-\u202E\u2066-\u2069\uFEFF]+/g, ' ')
   return clean.length > MAX_TEXT ? `${clean.slice(0, MAX_TEXT - 1)}…` : clean
 }
+
+/** A path can contain what somebody wrote into an address of the app. Agents read it, so only ids and names stay */
+const cleanPath = (path: string) => path.split('/').map(part => SEGMENT.test(part) ? part : ':id').join('/')
 
 function redactAll<T extends object>(entry: T): T {
   return Object.fromEntries(Object.entries(entry)
@@ -58,12 +62,12 @@ export function createState(onChange: () => void) {
       }
       else if (message.kind === 'request') {
         const { v: _v, kind: _kind, ...entry } = message
-        push(requests, { ...entry, key })
+        push(requests, { ...entry, path: cleanPath(entry.path), key })
       }
       else if (message.kind === 'webhook') {
         const { v: _v, kind: _kind, body, ...entry } = message
         if (body !== undefined) bodies.set(key, body)
-        push(webhooks, { ...entry, key })
+        push(webhooks, { ...entry, path: cleanPath(entry.path), key })
       }
       else {
         return

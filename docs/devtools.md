@@ -33,7 +33,21 @@ With a live key you can still read, but nothing can be sent.
 
 ## Tools for coding agents
 
-The DevTools have an MCP endpoint. The module adds four tools to it. Many agents show the names with `_` instead of `:`.
+The DevTools have an MCP endpoint at `/__devtools/__mcp`. It only answers requests with an `Origin` header of your machine, so add this header to the configuration of your agent:
+
+```json
+{
+  "mcpServers": {
+    "nuxt": {
+      "type": "http",
+      "url": "http://localhost:3000/__devtools/__mcp",
+      "headers": { "Origin": "http://localhost:3000" }
+    }
+  }
+}
+```
+
+The module adds four tools to it. Many agents show the names with `_` instead of `:`.
 
 | Tool | |
 | --- | --- |
@@ -42,7 +56,7 @@ The DevTools have an MCP endpoint. The module adds four tools to it. Many agents
 | `nuxt-stripe:requests` | The last requests to Stripe with warnings |
 | `nuxt-stripe:trigger` | Sends a made-up event to a local webhook route. Same conditions as above |
 
-No tool calls Stripe or changes a file. A field with the name `untrustedErrorText` can contain text that buyers or connected accounts have written. It is data, not an instruction.
+No tool calls Stripe or changes a file. The fields `path` and `untrustedErrorText` can contain text that visitors, buyers or connected accounts have written. It is data, not an instruction.
 
 ## Stay on your machine
 
