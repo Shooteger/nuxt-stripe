@@ -1,9 +1,16 @@
 // Secret keys (sk_), restricted keys (rk_) and webhook signing secrets (whsec_) must never reach
 // the browser. Trimmed first: a pasted env value with a leading space is still a working key.
-const SECRET = /^(?:sk|rk|whsec)_/
+const PREFIX = /^(?:sk|rk|whsec)_/
+
+// The full shape of such a key, anywhere in the value: `docker run --env-file` keeps quotes around
+// it, and pasted values start with `Bearer ` or the name of the variable.
+// Without a lookbehind, this also runs in browsers that cannot parse one (Safari before 16.4).
+const SHAPE = /(?:^|[^a-z0-9])(?:(?:sk|rk)_(?:org_)?(?:test|live)_|whsec_)[a-z0-9]/i
+
+const containsSecret = (value: unknown) => typeof value === 'string' && SHAPE.test(value)
 
 export function isSecret(value: unknown): boolean {
-  return typeof value === 'string' && SECRET.test(value.trim())
+  return containsSecret(value) || (typeof value === 'string' && PREFIX.test(value.trim()))
 }
 
 /**
@@ -11,13 +18,21 @@ export function isSecret(value: unknown): boolean {
  * (`publishableKey`, `options.foo`), or undefined. Never returns the value itself, so the result
  * is safe to print.
  */
-export function findSecret(value: unknown, path = ''): string | undefined {
-  if (isSecret(value)) return path
+export function findSecret(value: unknown, path = '', test = isSecret): string | undefined {
+  if (test(value)) return path
   if (value === null || typeof value !== 'object') return undefined
 
   for (const [name, child] of Object.entries(value)) {
-    const found = findSecret(child, path ? `${path}.${name}` : name)
+    const found = findSecret(child, path ? `${path}.${name}` : name, test)
     if (found !== undefined) return found
   }
   return undefined
+}
+
+/**
+ * The same for a whole `runtimeConfig.public`, which is sent to every visitor. Outside of `stripe`
+ * only the full shape counts: `sk_SK` is a locale there.
+ */
+export function findPublicSecret(config: unknown): string | undefined {
+  return findSecret((config as { stripe?: unknown } | undefined)?.stripe, 'stripe') ?? findSecret(config, '', containsSecret)
 }

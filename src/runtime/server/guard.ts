@@ -1,5 +1,5 @@
 import { describeModeMismatch, isWrongSecretKey } from '../utils/keys'
-import { findSecret } from '../utils/secretKey'
+import { findPublicSecret } from '../utils/secretKey'
 
 // Must not import `stripe`: this runs on every server start, also for apps and cold starts that
 // never call Stripe
@@ -15,16 +15,16 @@ export function env(name: string): string | undefined {
 }
 
 /**
- * Throws when there is a secret in the public Stripe config.
+ * Throws when there is a secret in the public runtime config.
  *
  * The module refuses to build with one, but NUXT_PUBLIC_* variables are only applied by the running
  * server. The public runtime config is rendered into every HTML response, so throw instead of
  * serving a secret key (e.g. when the two env variables were swapped on the host).
  */
 export function assertNoPublicSecret(config: unknown): void {
-  const path = findSecret((config as RuntimeConfigLike | undefined)?.public?.stripe)
+  const path = findPublicSecret((config as RuntimeConfigLike | undefined)?.public)
   if (path === undefined) return
-  const source = path === 'publishableKey' ? 'NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY' : `runtimeConfig.public.stripe.${path}`
+  const source = path === 'stripe.publishableKey' ? 'NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY' : `runtimeConfig.public.${path}`
   throw new Error(`[@shooteger/nuxt-stripe] ${source} is a secret key (sk_... / rk_... / whsec_...). It would be sent to every visitor, so the server refuses to run with it. Only your publishable key (pk_...) belongs there, put the secret key in NUXT_STRIPE_SECRET_KEY.`)
 }
 

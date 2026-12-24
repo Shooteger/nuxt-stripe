@@ -18,7 +18,7 @@ import type Stripe from "stripe";
 import type { StripeConstructorOptions } from "@stripe/stripe-js";
 import { version } from "../package.json";
 import { describeModeMismatch, isWrongSecretKey } from "./runtime/utils/keys.ts";
-import { findSecret } from "./runtime/utils/secretKey.ts";
+import { findPublicSecret, findSecret } from "./runtime/utils/secretKey.ts";
 
 type StripeConfig = ConstructorParameters<typeof Stripe>[1];
 
@@ -106,10 +106,6 @@ function stripUnserializable(target: Record<string, unknown>, path: string): str
   return removed;
 }
 
-function secretInPublicConfig(...paths: string[]): string {
-  return `[@shooteger/nuxt-stripe] ${paths.map(path => `\`${path}\``).join(" / ")} is a secret key (sk_... / rk_... / whsec_...). It would be exposed to the browser. Only your publishable key (pk_...) belongs there, as \`publishableKey\`. Put the secret key in \`stripe.server.secretKey\` or NUXT_STRIPE_SECRET_KEY.`;
-}
-
 const module: NuxtModule<ModuleOptions> = defineNuxtModule<ModuleOptions>({
   meta: {
     name: "@shooteger/nuxt-stripe",
@@ -132,10 +128,13 @@ const module: NuxtModule<ModuleOptions> = defineNuxtModule<ModuleOptions>({
     const publicConfig = nuxt.options.runtimeConfig.public as Record<string, unknown>;
     const privateConfig = nuxt.options.runtimeConfig as Record<string, unknown>;
 
-    // Before the rename below, so the error names the field the secret is really in
-    for (const [source, config] of [["stripe.client", options.client], ["runtimeConfig.public.stripe", publicConfig.stripe]] as const) {
-      const legacyPath = findSecret((config as { key?: unknown } | undefined)?.key, "key");
-      if (legacyPath !== undefined) throw new Error(secretInPublicConfig(`${source}.${legacyPath}`));
+    // The public runtime config is sent to every visitor: refuse to build with a secret key anywhere
+    // in it. Before anything is moved or merged, so the error names the place the key is really in.
+    const optionsSecret = findSecret(options.client, "stripe.client");
+    const configSecret = findPublicSecret(publicConfig);
+    const secretPath = optionsSecret ?? (configSecret && `runtimeConfig.public.${configSecret}`);
+    if (secretPath) {
+      throw new Error(`[@shooteger/nuxt-stripe] \`${secretPath}\` is a secret key (sk_... / rk_... / whsec_...). It would be exposed to the browser. Only your publishable key (pk_...) belongs there, as \`publishableKey\`. Put the secret key in \`stripe.server.secretKey\` or NUXT_STRIPE_SECRET_KEY.`);
     }
 
     // Each source on its own and before merging, so runtimeConfig still wins over the module options
@@ -163,13 +162,6 @@ const module: NuxtModule<ModuleOptions> = defineNuxtModule<ModuleOptions>({
       options.server
     ) as ServerStripeOptions;
     privateConfig.stripe = serverConfig;
-
-    // The public runtime config is sent to every visitor: refuse to build with a secret key anywhere
-    // in it, not only in `publishableKey` (e.g. the `key` field of v1 and @unlok-co/nuxt-stripe)
-    const secretPath = findSecret(clientConfig);
-    if (secretPath !== undefined) {
-      throw new Error(secretInPublicConfig(`stripe.client.${secretPath}`, `runtimeConfig.public.stripe.${secretPath}`));
-    }
 
     if (isWrongSecretKey(serverConfig.secretKey)) {
       throw new Error("[@shooteger/nuxt-stripe] `stripe.server.secretKey` (`runtimeConfig.stripe.secretKey`) is a publishable key (pk_...) or a webhook secret (whsec_...). Stripe rejects every request made with it. Put your secret key (sk_... or rk_...) there, or leave it out and set NUXT_STRIPE_SECRET_KEY.");
@@ -220,7 +212,7 @@ const module: NuxtModule<ModuleOptions> = defineNuxtModule<ModuleOptions>({
       },
     ]);
 
-    // Covers what the check above cannot see: a secret key in NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY.
+    // Covers what the check above cannot see: a secret key in a NUXT_PUBLIC_* variable of the server.
     // Both registrations are needed:
     // - as a Nitro plugin it stops the server at startup, but @nuxt/kit 4.7 skips Nitro plugins on
     //   Nuxt 5 with nitropack, and a secret key would be rendered into every page

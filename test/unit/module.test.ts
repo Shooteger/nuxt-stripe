@@ -262,18 +262,25 @@ describe('module setup', () => {
 
   describe('guards', () => {
     it.each([
-      ['module options', { stripe: { client: { publishableKey: 'sk_live_leak' } } }],
-      ['runtimeConfig', { runtimeConfig: { public: { stripe: { publishableKey: 'rk_live_leak' } } } }],
-      ['leading space', { stripe: { client: { publishableKey: ' sk_live_leak' } } }],
-      ['webhook secret', { stripe: { client: { publishableKey: 'whsec_leak' } } }],
-      ['legacy key field', { stripe: { client: { key: 'sk_live_leak' } } }],
-      ['another public field', { runtimeConfig: { public: { stripe: { secretKey: 'sk_live_leak' } } } }],
-      ['nested in the options', { stripe: { client: { options: { apiKey: 'sk_live_leak' } } } }],
-    ])('refuses to start when a secret key is in the public config (%s)', async (_label, overrides) => {
+      ['stripe.client.publishableKey', { stripe: { client: { publishableKey: 'sk_live_leak' } } }],
+      ['runtimeConfig.public.stripe.publishableKey', { runtimeConfig: { public: { stripe: { publishableKey: 'rk_live_leak' } } } }],
+      ['stripe.client.publishableKey', { stripe: { client: { publishableKey: ' sk_live_leak' } } }],
+      ['stripe.client.publishableKey', { stripe: { client: { publishableKey: '"sk_live_leak"' } } }],
+      ['stripe.client.publishableKey', { stripe: { client: { publishableKey: 'whsec_leak' } } }],
+      ['runtimeConfig.public.stripe.secretKey', { runtimeConfig: { public: { stripe: { secretKey: 'sk_live_leak' } } } }],
+      ['stripe.client.options.apiKey', { stripe: { client: { options: { apiKey: 'sk_live_leak' } } } }],
+      ['runtimeConfig.public.stripeSecretKey', { runtimeConfig: { public: { stripeSecretKey: 'sk_live_leak' } } }],
+    ])('refuses to build when a secret key is in the public config (%s)', async (path, overrides) => {
       const error = await load(overrides as unknown as NuxtConfig).then(() => undefined, (e: Error) => e)
 
-      expect(error?.message).toMatch(/is a secret key/)
+      expect(error?.message).toContain(`\`${path}\` is a secret key`)
       expect(error?.message).not.toContain('leak')
+    })
+
+    it('does not mistake a locale in the public config for a secret key', async () => {
+      const { options } = await load({ runtimeConfig: { public: { locale: 'sk_SK' } } } as NuxtConfig)
+
+      expect(options.runtimeConfig.public).toMatchObject({ locale: 'sk_SK' })
     })
 
     it.each([
@@ -282,7 +289,7 @@ describe('module setup', () => {
       ['a legacy key', { runtimeConfig: { stripe: { key: 'pk_live_LEAK' } } }],
       ['a webhook secret', { stripe: { server: { secretKey: 'whsec_LEAK' } } }],
     ])('refuses a key that is no secret key as secretKey (%s)', async (_label, overrides) => {
-      const error = await load(overrides as unknown as NuxtConfig).then(() => undefined, (e: Error) => e)
+      const error = await load(overrides as unknown as NuxtConfig, bareDir).then(() => undefined, (e: Error) => e)
 
       expect(error?.message).toMatch(/`stripe\.server\.secretKey`.* is a publishable key/)
       expect(error?.message).not.toContain('LEAK')

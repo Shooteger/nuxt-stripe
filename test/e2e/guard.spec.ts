@@ -9,7 +9,7 @@ test.describe('a secret key as publishable key', () => {
 
     expect(code).toBeGreaterThan(0)
     // Nuxt prints it without the backticks
-    expect(log.replaceAll('`', '')).toContain('stripe.client.publishableKey / runtimeConfig.public.stripe.publishableKey is a secret key')
+    expect(log.replaceAll('`', '')).toContain('stripe.client.publishableKey is a secret key')
     expect(log).not.toContain(LEAK)
     expect(await readFiles(outputDir('guard-config'))).toEqual([])
   })

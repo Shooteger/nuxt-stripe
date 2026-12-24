@@ -43,7 +43,7 @@ describe.each(Object.entries(variants))('publishable key guard (%s)', (_variant,
     vi.unstubAllEnvs()
   })
 
-  it.each(['sk_live_swapped', 'sk_test_swapped', 'rk_live_swapped', 'sk_org_live_swapped', ' sk_live_padded', '\tsk_live_padded\n', 'whsec_swapped'])('stops the server when NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY is a secret key (%s)', async (key) => {
+  it.each(['sk_live_swapped', 'sk_test_swapped', 'rk_live_swapped', 'sk_org_live_swapped', ' sk_live_padded', '\tsk_live_padded\n', 'whsec_swapped', '"sk_live_quoted"', '\'rk_test_quoted\'', 'Bearer sk_live_pasted', 'NUXT_STRIPE_SECRET_KEY=sk_live_pasted'])('stops the server when NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY is a secret key (%s)', async (key) => {
     runtime.config = { public: { stripe: { publishableKey: key } } }
 
     await expect(startServer()).rejects.toThrowError(/NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY is a secret key/)
@@ -57,6 +57,16 @@ describe.each(Object.entries(variants))('publishable key guard (%s)', (_variant,
     runtime.config = { public: { stripe } }
 
     await expect(startServer()).rejects.toThrowError(`runtimeConfig.public.stripe.${path} is a secret key`)
+  })
+
+  // E.g. an own field of the app, filled by NUXT_PUBLIC_STRIPE_KEY
+  it.each([
+    ['stripeKey', { stripeKey: 'sk_live_own' }],
+    ['shop.keys.0', { shop: { keys: ['"rk_live_own"'] }, stripe: { publishableKey: 'pk_live_fine' } }],
+  ])('stops the server when a secret key is anywhere else in the public config (%s)', async (path, config) => {
+    runtime.config = { public: config }
+
+    await expect(startServer()).rejects.toThrowError(`runtimeConfig.public.${path} is a secret key`)
   })
 
   // The Stripe SDK would be loaded on every cold start, also for pages that never use it
@@ -94,6 +104,7 @@ describe.each(Object.entries(variants))('publishable key guard (%s)', (_variant,
     ['two keys of the same mode', { stripe: { secretKey: 'rk_test_a' }, public: { stripe: { publishableKey: 'pk_test_b' } } }],
     ['an organization key of the same mode', { stripe: { secretKey: 'sk_org_live_a' }, public: { stripe: { publishableKey: 'pk_live_b' } } }],
     ['keys without a known mode', { stripe: { secretKey: 'mocked' }, public: { stripe: { publishableKey: 'pk_live_b' } } }],
+    ['public values that only look like a secret key', { public: { locales: ['sk_SK', 'de-SK'], task: 'desk_live_x', prefix: 'sk_', docs: 'sk_test_...', url: 'https://example.com/?task_test_1' } }],
     ['an empty key', { public: { stripe: { publishableKey: '' } } }],
     ['no stripe config', { public: {} }],
     ['no public config', {}],
