@@ -1,5 +1,5 @@
 import { useRuntimeConfig } from 'nuxt/server'
-import { guardRuntimeConfig } from '../core'
+import { guardRuntimeConfig } from '../guard'
 
 // A plain function: `definePlugin` of Nitro is an identity function, and as a renderer plugin this
 // file must not import from Nitro

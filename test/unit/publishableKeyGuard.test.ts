@@ -1,9 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const runtime = vi.hoisted(() => ({ config: {} as Record<string, unknown> }))
+const runtime = vi.hoisted(() => ({ config: {} as Record<string, unknown>, stripeImported: false }))
 
+vi.mock('stripe', () => {
+  runtime.stripeImported = true
+  return { default: vi.fn() }
+})
 vi.mock('nuxt/server', () => ({ useRuntimeConfig: () => runtime.config }))
-vi.mock('nitropack/runtime', () => ({ useRuntimeConfig: () => runtime.config }))
+// With an event, Nitro 2 returns the config of that request
+vi.mock('nitropack/runtime', () => ({
+  defineNitroPlugin: (plugin: unknown) => plugin,
+  useRuntimeConfig: (event?: { config: unknown }) => event ? event.config : runtime.config,
+}))
 
 const variants = {
   'nuxt/server': () => import('../../src/runtime/server/plugins/publishableKeyGuard'),
@@ -14,7 +22,7 @@ describe.each(Object.entries(variants))('publishable key guard (%s)', (_variant,
   // What Nitro and the renderer do: call the plugin with the app
   async function startServer() {
     const { default: plugin } = await load()
-    return (plugin as unknown as (app: object) => void)({})
+    return (plugin as unknown as (app: object) => void)({ hooks: { hook: vi.fn() } })
   }
 
   const warn = vi.spyOn(console, 'warn')
@@ -49,6 +57,13 @@ describe.each(Object.entries(variants))('publishable key guard (%s)', (_variant,
     runtime.config = { public: { stripe } }
 
     await expect(startServer()).rejects.toThrowError(`runtimeConfig.public.stripe.${path} is a secret key`)
+  })
+
+  // The Stripe SDK would be loaded on every cold start, also for pages that never use it
+  it('does not import the Stripe SDK', async () => {
+    await startServer()
+
+    expect(runtime.stripeImported).toBe(false)
   })
 
   it('does not print the key in the error', async () => {
