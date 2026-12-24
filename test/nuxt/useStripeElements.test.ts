@@ -433,6 +433,30 @@ describe('useStripeElements', () => {
       expect(status.value).toBe('loading')
     })
 
+    it('mounts no new form while a payment is running', async () => {
+      const { confirm, retry, status, hasContainer } = await mountReady()
+      const confirmation = deferred<unknown>()
+      stripe().confirmPayment.mockReturnValue(confirmation.promise)
+      const result = confirm({ returnUrl })
+      await flush()
+
+      element().emit('loaderror', { error: { type: 'api_error' } })
+      expect(status.value).toBe('error')
+      await retry()
+      expect(stripe().log).toEqual(['mount'])
+
+      hasContainer.value = false
+      await flush()
+      hasContainer.value = true
+      await flush()
+      expect(stripe().log).toEqual(['mount', 'destroy'])
+
+      confirmation.resolve({ paymentIntent: { id: 'pi_1', status: 'succeeded' } })
+      expect(await result).toMatchObject({ ok: true })
+      await flush()
+      expect(stripe().log).toEqual(['mount', 'destroy', 'mount'])
+    })
+
     // Otherwise the buyer pays the old one, and then the new one as well
     it.each(['clientSecret', 'stripeAccount'] as const)('does not confirm when `%s` changes during beforeConfirm', async (name) => {
       const options = { clientSecret: ref(SECRET), stripeAccount: ref('acct_1') }

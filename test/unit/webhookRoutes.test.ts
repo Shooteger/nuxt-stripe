@@ -117,6 +117,7 @@ describe('matchesRoute', () => {
   it.each([
     ['/api/a', '/api/a', true],
     ['/api/A', '/api/a', true],
+    ['/api/a/:x', '/api/A/b', true],
     ['/api/a', '/api/a/b', false],
     ['/api/a/b', '/api/a', false],
     ['/api/:x', '/api/a', true],
