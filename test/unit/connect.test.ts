@@ -5,7 +5,7 @@ import type { ServerAdapter } from '../../src/runtime/server/adapter'
 import { platformClient } from '../../src/runtime/server/client'
 import { handleStripeAccountSession, onboardingLink } from '../../src/runtime/server/connect'
 import type { StripeAccountSessionOptions } from '../../src/runtime/server/connect'
-import { startStripeMock } from '../utils/stripeMock'
+import { startStripeServer } from '../utils/stripeServer'
 
 vi.mock('../../src/runtime/server/client', async original => ({
   ...await original<typeof import('../../src/runtime/server/client')>(),
@@ -141,7 +141,8 @@ describe('defineStripeAccountSession', () => {
   })
 
   describe('with a wrong API key', async () => {
-    const api = await startStripeMock()
+    const api = await startStripeServer()
+    api.reply = () => ({ status: 401, body: { error: { type: 'invalid_request_error', message: 'Invalid API Key provided' } } })
     afterAll(() => api.close())
 
     it('answers 502, not the 401 of Stripe', async () => {

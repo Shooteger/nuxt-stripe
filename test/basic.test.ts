@@ -2,15 +2,16 @@ import { fileURLToPath } from "node:url";
 import { afterAll, describe, it, expect } from "vitest";
 import { setup, $fetch, fetch, startServer, getServerLogs } from "@nuxt/test-utils";
 import type { NuxtConfig } from "@nuxt/schema";
-import { startStripeMock } from "./utils/stripeMock";
+import { startStripeServer } from "./utils/stripeServer";
 
 describe("@shooteger/nuxt-stripe Module", async () => {
-  const stripeApi = await startStripeMock();
+  const stripeApi = await startStripeServer();
   afterAll(() => stripeApi.close());
+  const { host, port, protocol } = stripeApi.options;
 
   await setup({
     rootDir: fileURLToPath(new URL("./fixtures/basic", import.meta.url)),
-    nuxtConfig: { stripe: { server: { options: stripeApi.options } } } as NuxtConfig,
+    nuxtConfig: { stripe: { server: { options: { host, port, protocol } } } } as NuxtConfig,
   });
 
   describe("SSR", () => {
@@ -95,11 +96,13 @@ describe("@shooteger/nuxt-stripe Module", async () => {
 
   describe("Payment API", () => {
     it("sends the configured secret key and handles a Stripe error gracefully", async () => {
+      const error = { type: "invalid_request_error", message: "Invalid API Key provided (local mock)" };
+      stripeApi.reply = () => ({ status: 401, body: { error } });
       const response = await $fetch<{ clientSecret: string | null; error: unknown }>("/api/create-payment-intent");
 
-      expect(response).toEqual({ clientSecret: null, error: "Invalid API Key provided (local mock)" });
-      expect(stripeApi.requests).toEqual([
-        { method: "POST", path: "/v1/payment_intents", authorization: "Bearer sk_test123" },
+      expect(response).toEqual({ clientSecret: null, error: expect.stringContaining(error.message) });
+      expect(stripeApi.requests).toMatchObject([
+        { method: "POST", url: "/v1/payment_intents", headers: { authorization: "Bearer sk_test123" } },
       ]);
     });
   });

@@ -1,40 +1,50 @@
 import { test as base, expect } from '@playwright/test'
 import type { ConsoleMessage, Page } from '@playwright/test'
+import { stubStripeJs } from '../../src/test-utils'
+import type { StubStripeJsOptions } from '../../src/test-utils'
 import { startBuild, startStatic } from './utils'
 import type { Mode, RunningApp } from './utils'
 
 export { expect }
 
-const STRIPE_JS = 'https://js.stripe.com/**'
-
-// Stands in for Stripe.js. Its version is the one in the URL, so @stripe/stripe-js does not warn
-// about a mismatch. Everything that is created is recorded in `window.stripeCalls`.
-const STUB = `
-  window.stripeCalls = []
-  window.Stripe = function (key, options) {
-    window.stripeCalls.push({ key, options })
-    return { id: window.stripeCalls.length, key, options, _registerWrapper() {} }
+// Numbers the instances of the stub, so a page can show which one it has
+const NUMBER_INSTANCES = `
+  {
+    const create = window.Stripe
+    let instances = 0
+    window.Stripe = Object.assign((key, options) => Object.assign(create(key, options), { id: ++instances, key, options }), create)
   }
-  window.Stripe.version = new URL(document.currentScript.src).pathname.split('/')[1]
 `
 
 export const SECRET = 'sk_test_'
 
+interface StripeJsCall {
+  method: string
+  args: unknown[]
+  account?: string
+}
+
 export class StripeJs {
-  /** How often the script was requested */
-  requests = 0
+  /** The URL of every request for the script */
+  requests: string[] = []
   private gate: Promise<unknown> = Promise.resolve()
   private blocked = false
 
   constructor(private page: Page) {}
 
-  async install() {
-    await this.page.context().route(STRIPE_JS, async (route) => {
-      this.requests++
-      if (this.blocked) return route.abort()
-      await this.gate
-      await route.fulfill({ contentType: 'text/javascript', body: STUB })
-    })
+  /** Again with other options before the page opens: the last one wins */
+  async install(options?: StubStripeJsOptions) {
+    await stubStripeJs({
+      route: (url, answer) => this.page.context().route(url, async (route) => {
+        this.requests.push(route.request().url())
+        if (this.blocked) return route.abort()
+        await this.gate
+        return answer({
+          request: () => route.request(),
+          fulfill: ({ body, ...response }: { body: string }) => route.fulfill({ ...response, body: body + NUMBER_INSTANCES }),
+        })
+      }),
+    }, options)
   }
 
   block() {
@@ -52,9 +62,15 @@ export class StripeJs {
     return release
   }
 
+  /** Every call of the current page */
+  allCalls(): Promise<StripeJsCall[]> {
+    return this.page.evaluate(() => (window as unknown as { __stripeCalls?: [] }).__stripeCalls ?? [])
+  }
+
   /** The arguments of every `Stripe()` call on the current page */
-  calls(): Promise<{ key: string, options?: Record<string, unknown> }[]> {
-    return this.page.evaluate(() => (window as unknown as { stripeCalls?: [] }).stripeCalls ?? [])
+  async calls() {
+    const calls = (await this.allCalls()).filter(({ method }) => method === 'Stripe')
+    return calls.map(({ args: [key, options] }) => ({ key, options })) as { key: string, options?: Record<string, unknown> }[]
   }
 }
 
@@ -68,7 +84,7 @@ interface TestFixtures {
 
 interface WorkerFixtures {
   /** Starts a build with these variables. One server per combination and worker */
-  serve: (mode: Mode, env?: Record<string, string>) => Promise<RunningApp>
+  serve: (mode: Mode | 'global', env?: Record<string, string>) => Promise<RunningApp>
 }
 
 export const test = base.extend<TestFixtures, WorkerFixtures>({

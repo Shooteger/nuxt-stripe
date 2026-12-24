@@ -1,4 +1,4 @@
-import { startStripeMock } from '../utils/stripeMock'
+import { startStripeServer } from '../utils/stripeServer'
 import { expect, markDocument, navigate, open, SECRET, test } from './fixtures'
 import { startBuild } from './utils'
 
@@ -41,7 +41,7 @@ test.describe('route rules', () => {
 
     expect(await isSameDocument()).toBe(true)
     expect(await stripeJs.calls()).toHaveLength(1)
-    expect(stripeJs.requests).toBe(1)
+    expect(stripeJs.requests).toHaveLength(1)
   })
 
   test('loads Stripe.js once after a redirect of the server', async ({ page, serve, stripeJs }) => {
@@ -50,12 +50,13 @@ test.describe('route rules', () => {
     await open(page, `${url}/old`)
     await expect(page).toHaveURL(`${url}/about`)
     await expect(page.getByTestId('first')).toHaveText('instance 1 pk_test_fakeEnv')
-    expect(stripeJs.requests).toBe(1)
+    expect(stripeJs.requests).toHaveLength(1)
   })
 
   test('a cached page is the same for every visitor and calls Stripe once', async ({ cleanup, page, request }) => {
     // Its own server, so the cache is empty and nobody else calls this Stripe
-    const stripeApi = await startStripeMock({ status: 200, body: { object: 'balance', livemode: false } })
+    const stripeApi = await startStripeServer()
+    stripeApi.reply = () => ({ body: { object: 'balance', livemode: false } })
     cleanup(stripeApi.close)
     const app = await startBuild('hybrid', { ...ENV, NUXT_STRIPE_OPTIONS_PORT: String(stripeApi.options.port) })
     cleanup(app.stop)
@@ -67,7 +68,7 @@ test.describe('route rules', () => {
     expect(second).toBe(first)
     expect(first).toContain('pk_test_fakeEnv')
     for (const text of ['visitor-', '_stripe', SECRET]) expect(first).not.toContain(text)
-    expect(stripeApi.requests).toEqual([{ method: 'GET', path: '/v1/balance', authorization: 'Bearer sk_test_fakeEnv' }])
+    expect(stripeApi.requests).toMatchObject([{ method: 'GET', url: '/v1/balance', headers: { authorization: 'Bearer sk_test_fakeEnv' } }])
 
     // The cached HTML still hydrates
     const renderId = /data-testid="render-id">(\w+)</.exec(first)![1]!
@@ -98,7 +99,7 @@ test.describe('server components and lazy hydration', () => {
     await open(page, `${url}/lazy`)
     await page.waitForLoadState('networkidle')
     await expect(page.getByTestId('first')).toHaveText('empty')
-    expect(stripeJs.requests).toBe(0)
+    expect(stripeJs.requests).toEqual([])
 
     await page.getByTestId('first').click()
     await expect(page.getByTestId('first')).toHaveText('instance 1 pk_test_fakeEnv')

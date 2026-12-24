@@ -32,7 +32,7 @@ for (const { mode, name, env, key, rendered } of [
 
       expect(await isSameDocument()).toBe(true)
       expect(await stripeJs.calls()).toEqual([{ key, options: {} }])
-      expect(stripeJs.requests).toBe(1)
+      expect(stripeJs.requests).toHaveLength(1)
     })
 
     test('does not load Stripe.js on a page that does not use it', async ({ page, serve, stripeJs }) => {
@@ -40,7 +40,7 @@ for (const { mode, name, env, key, rendered } of [
 
       await open(page, `${url}/plain`)
       await page.waitForLoadState('networkidle')
-      expect(stripeJs.requests).toBe(0)
+      expect(stripeJs.requests).toEqual([])
 
       await navigate(page, '/about')
       await expect(page.getByTestId('first')).toHaveText(`instance 1 ${key}`)

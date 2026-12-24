@@ -9,6 +9,7 @@ const views = {
   SetupPage: ['/setup'],
   MountedPage: ['/mounted'],
   AccountsPage: ['/accounts'],
+  CheckoutPage: ['/checkout', '/checkout-prerendered', '/checkout-client-only', '/checkout-kept'],
 }
 
 export default defineNuxtConfig({
@@ -31,6 +32,8 @@ export default defineNuxtConfig({
         '/isr': { isr: 60 },
         '/cached': { cache: { maxAge: 60 } },
         '/client-only': { ssr: false },
+        '/checkout-prerendered': { prerender: true },
+        '/checkout-client-only': { ssr: false },
         '/old': { redirect: '/about' },
       }
     : {},
@@ -57,7 +60,7 @@ export default defineNuxtConfig({
   hooks: {
     'pages:extend'(pages) {
       for (const [view, paths] of Object.entries(views)) {
-        for (const path of paths) pages.push({ name: path, path, file: `~/views/${view}.vue` })
+        for (const path of paths) pages.push({ name: path, path, file: `~/views/${view}.vue`, meta: { keepalive: path === '/checkout-kept' } })
       }
     },
   },
@@ -70,6 +73,7 @@ export default defineNuxtConfig({
     },
     client: {
       publishableKey: process.env.E2E_PUBLISHABLE_KEY ?? 'pk_test_fakeBuild',
+      ...process.env.E2E_GLOBAL && { load: 'global' as const, advancedFraudSignals: false },
     },
   },
 })

@@ -26,5 +26,5 @@ test('nuxt dev loads Stripe.js without a page reload and keeps the instance over
 
   expect(await isSameDocument()).toBe(true)
   expect(await stripeJs.calls()).toHaveLength(1)
-  expect(stripeJs.requests).toBe(1)
+  expect(stripeJs.requests).toHaveLength(1)
 })
