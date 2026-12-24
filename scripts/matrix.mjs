@@ -13,10 +13,11 @@
 // Needs the npm registry for the installs. Stripe is replaced by a local server.
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:http'
+import { createRequire } from 'node:module'
 import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join, relative, resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
@@ -29,13 +30,15 @@ const nuxt5 = { 'nuxt': '5x', 'vue': '^3.5.0', 'vue-router': '^5.5.1' }
  * - `portable`: the host has `nuxt/server` (Nuxt 4.6+), so a handler written with it is tested too
  * - `guard`: what a secret key in the public config does. `exit` stops the server at startup,
  *   `block` only answers pages with an error (@nuxt/kit 4.7 skips Nitro plugins on that host)
+ * - `workers`: also build for Cloudflare Workers and run that in workerd. Nitro 2 has no environment
+ *   at startup there
  * - `diagnostics`: Nuxt warnings that may name this module. Everything else fails the run
  * - `typeErrors`: known type errors of Nuxt itself
  */
 const HOSTS = {
-  'nuxt-3.21.0': { deps: { nuxt: '3.21.0' }, guard: 'exit' },
+  'nuxt-3.21.0': { deps: { nuxt: '3.21.0' }, guard: 'exit', workers: true },
   'nuxt-3': { deps: { nuxt: '^3.21.0' }, guard: 'exit' },
-  'nuxt-4': { deps: { nuxt: '^4.0.0' }, guard: 'exit', portable: true },
+  'nuxt-4': { deps: { nuxt: '^4.0.0' }, guard: 'exit', portable: true, workers: true },
   'nuxt-4-nitro-3': { deps: { nuxt: '^4.0.0', nitro: 'latest' }, guard: 'exit', portable: true },
   'nuxt-5-nitro-3': { deps: { ...nuxt5, nitro: 'latest' }, guard: 'exit', portable: true },
   'nuxt-5-nitropack': {
@@ -80,15 +83,20 @@ function assert(condition, message, details = '') {
   if (!condition) throw new Error(details ? `${message}\n${details}` : message)
 }
 
-function run(command, args, cwd) {
+function run(command, args, cwd, env = {}) {
   return new Promise((done) => {
-    const child = spawn(command, args, { cwd, env: baseEnv, stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawn(command, args, { cwd, env: { ...baseEnv, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
     let output = ''
     child.stdout.on('data', chunk => output += chunk)
     child.stderr.on('data', chunk => output += chunk)
     child.on('error', error => done({ code: 1, output: String(error) }))
     child.on('close', code => done({ code, output }))
   })
+}
+
+async function listFiles(dir) {
+  const entries = await readdir(dir, { recursive: true, withFileTypes: true })
+  return entries.filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name))
 }
 
 const tail = (text, lines = 40) => text.trimEnd().split('\n').slice(-lines).join('\n')
@@ -130,7 +138,8 @@ async function startApp(cwd, env) {
     done()
   }))
   app.get = async (path) => {
-    const response = await fetch(`http://127.0.0.1:${port}${path}`, { signal: AbortSignal.timeout(15_000) })
+    // Like a browser: without the header, errors are answered with JSON instead of the error page
+    const response = await fetch(`http://127.0.0.1:${port}${path}`, { headers: { accept: 'text/html' }, signal: AbortSignal.timeout(15_000) })
     return { status: response.status, body: await response.text() }
   }
   app.stop = async () => {
@@ -187,6 +196,7 @@ async function createApp(name, host, dir, tarball) {
       '@types/node': pkg.devDependencies['@types/node'],
       'typescript': pkg.devDependencies.typescript,
       'vue-tsc': pkg.devDependencies['vue-tsc'],
+      ...host.workers && { miniflare: '^4.0.0' },
     },
   }, null, 2))
   // Nuxt 3 generates one tsconfig, later versions one per context (app, server, ...)
@@ -245,6 +255,11 @@ async function testHost(name, dir, tarball) {
   }
   step(`server ok (secret key as publishable key: ${host.guard === 'exit' ? 'does not start' : 'pages answer 500'})`)
 
+  if (host.workers) {
+    await checkWorkers(cwd)
+    step('workers ok')
+  }
+
   if (!flags.keep) await rm(cwd, { recursive: true, force: true })
 }
 
@@ -261,13 +276,11 @@ async function checkBuild(output, host, cwd) {
     assert(output.includes(`\`${source}\` is now`), `no warning about the legacy ${source}`, tail(output))
   }
 
-  const files = await readdir(join(cwd, '.output/public'), { recursive: true, withFileTypes: true })
   let prerendered = false
-  for (const file of files.filter(entry => entry.isFile())) {
-    const path = join(file.parentPath, file.name)
+  for (const path of await listFiles(join(cwd, '.output/public'))) {
     const content = await readFile(path, 'latin1')
     assert(!content.includes('sk_test_build'), `the secret key is in the public file ${path}`)
-    if (file.name.endsWith('.html') && content.includes('pk_test_build')) prerendered = true
+    if (path.endsWith('.html') && content.includes('pk_test_build')) prerendered = true
   }
   assert(prerendered, 'the prerendered page does not contain the public config')
 }
@@ -300,32 +313,42 @@ async function checkServer(cwd, host, mock) {
     })
   }
 
-  // Must never be served, however often somebody asks
-  await withApp(cwd, { ...mockEnv, NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: 'sk_test_LEAK' }, async (app) => {
-    if (host.guard === 'exit') {
-      assert(app.exitCode !== undefined && app.exitCode !== 0, 'the server started with a secret key as publishable key')
-    }
-    else {
-      assert(app.exitCode === undefined, 'the server stopped, so this host can use `guard: "exit"`')
-      for (const page of [...pages, ...pages, '/missing']) {
-        const { status, body } = await app.get(page)
-        assert(!body.includes('LEAK'), `the secret key is in the answer of ${page}`)
-        assert(status === 500, `${page} answered ${status} with a secret key as publishable key`)
+  // Must never be served, however often somebody asks. With quotes: `docker run --env-file` keeps them
+  for (const key of ['sk_test_LEAK', '\'sk_test_LEAK\'']) {
+    await withApp(cwd, { ...mockEnv, NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: key }, async (app) => {
+      if (host.guard === 'exit') {
+        assert(app.exitCode !== undefined && app.exitCode !== 0, 'the server started with a secret key as publishable key')
       }
+      else {
+        assert(app.exitCode === undefined, 'the server stopped, so this host can use `guard: "exit"`')
+        for (const page of [...pages, ...pages, '/missing']) {
+          const { status, body } = await app.get(page)
+          assert(!body.includes('LEAK'), `the secret key is in the answer of ${page}`)
+          assert(status === 500, `${page} answered ${status} with a secret key as publishable key`)
+        }
+      }
+      assert(app.log.includes('NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY is a secret key'), 'the reason is not in the log')
+      assert(!app.log.includes('LEAK'), 'the secret key is in the log')
+    })
+  }
+
+  // Set after the start (server/plugins/late.ts): Nitro 2 uses it, the others do not
+  await withApp(cwd, { ...mockEnv, LATE_PUBLISHABLE_KEY: 'sk_test_LEAK' }, async (app) => {
+    for (const page of [...pages, '/missing']) {
+      const { status, body } = await app.get(page)
+      assert(!body.includes('LEAK'), `a secret key that was set after the start is in the answer of ${page}`)
+      assert(status === 500 || body.includes('pk_test_build'), `${page} answered ${status} without a key`, body)
     }
-    assert(app.log.includes('NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY is a secret key'), 'the reason is not in the log')
     assert(!app.log.includes('LEAK'), 'the secret key is in the log')
   })
 
-  // The old variable: the app still declares `runtimeConfig.public.stripe.key`
+  // The old variables: the app still declares `key` in both configs. No warning, the keys are configured
   await withApp(cwd, { ...mockEnv, NUXT_PUBLIC_STRIPE_KEY: 'sk_test_LEAK', NUXT_STRIPE_KEY: 'sk_test_LEAK' }, async (app) => {
     for (const page of pages) {
       const { status, body } = await app.get(page)
       assert(status === 200 && !body.includes('LEAK'), `NUXT_PUBLIC_STRIPE_KEY ended up in ${page}, or it answered ${status}`)
     }
-    assert(app.log.includes('Rename it to NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY'), 'the new variable name is not in the log')
-    assert(app.log.includes('Rename it to NUXT_STRIPE_SECRET_KEY'), 'the new variable name is not in the log')
-    assert(!app.log.includes('LEAK'), 'a key is in the log')
+    assert(!app.log.includes('@shooteger/nuxt-stripe'), 'unexpected log output about the old variables')
   })
 
   // Two mistakes that expose nothing: the server stays up and says what is wrong
@@ -342,6 +365,47 @@ async function checkServer(cwd, host, mock) {
     assert(app.log.split('Use two keys of the same mode').length === 2, 'expected exactly one warning about mixed keys')
     assert(!app.log.includes('MIXED'), 'a key is in the log')
   })
+}
+
+async function checkWorkers(cwd) {
+  const build = await run('pnpm', ['exec', 'nuxt', 'build'], cwd, { NITRO_PRESET: 'cloudflare_module' })
+  assert(build.code === 0, 'the build for Cloudflare Workers failed', tail(build.output))
+
+  const dir = join(cwd, '.output/server')
+  const entry = join(dir, 'index.mjs')
+  const files = (await listFiles(dir)).filter(path => path.endsWith('.mjs') && path !== entry)
+  const modules = await Promise.all([entry, ...files].map(async path => ({
+    type: 'ESModule',
+    path: relative(dir, path),
+    contents: await readFile(path, 'utf8'),
+  })))
+
+  const { Miniflare } = await import(pathToFileURL(createRequire(join(cwd, 'package.json')).resolve('miniflare')))
+  for (const key of ['pk_test_env', 'sk_test_LEAK']) {
+    const worker = new Miniflare({
+      modules,
+      host: '127.0.0.1',
+      cf: false,
+      compatibilityDate: '2026-05-22',
+      bindings: { NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: key },
+      // The errors of the second run are expected
+      handleRuntimeStdio: (...streams) => streams.forEach(stream => stream.resume()),
+      // Nothing in this app may call another server
+      outboundService: () => new Response(null, { status: 502 }),
+    })
+    try {
+      for (const page of ['/', '/client-only', '/']) {
+        const response = await worker.dispatchFetch(`http://localhost${page}`)
+        const body = await response.text()
+        assert(!body.includes('LEAK'), `workers: the secret key is in the answer of ${page}`)
+        assert(response.status === (key.startsWith('pk') ? 200 : 500), `workers: ${page} answered ${response.status} with ${key}`, body)
+        assert(response.status === 500 || body.includes(key), `workers: the publishable key is missing in ${page}`, body)
+      }
+    }
+    finally {
+      await worker.dispose()
+    }
+  }
 }
 
 const parent = resolve(flags.dir ?? tmpdir())
