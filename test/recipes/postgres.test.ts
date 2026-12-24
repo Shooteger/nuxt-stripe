@@ -1,20 +1,21 @@
+import { createClient } from '@supabase/supabase-js'
+import pg from 'pg'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { runEventStoreSuite } from '../utils/event-store-suite'
-import { importClient, readRecipe } from './recipe'
+import { readRecipe } from './recipe'
 
 const url = process.env.TEST_POSTGRES_URL
 const recipe = readRecipe('event-store-postgres')
 const [table, supabase, cleanUp] = recipe.sql as [string, string, string]
 
 /** The part of Supabase's REST API that supabase-js uses here. Runs every request as the service role */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function supabaseApi(pool: any) {
+function supabaseApi(pool: pg.Pool) {
   const quote = (value: unknown) => `'${String(value).replaceAll('\'', '\'\'')}'`
   const pairs = (values: object, separator: string) => Object.entries(values).map(([name, value]) => `${name} ${separator} ${quote(value)}`)
 
-  return async (input: string, init: { method: string, body?: string }) => {
-    const { pathname, searchParams } = new URL(input)
-    const body = init.body ? JSON.parse(init.body) : {}
+  return async (input: URL | RequestInfo, init: RequestInit = {}) => {
+    const { pathname, searchParams } = new URL(String(input))
+    const body = init.body ? JSON.parse(String(init.body)) : {}
     const filters = pairs(Object.fromEntries([...searchParams].map(([name, value]) => [name, value.replace(/^eq\./, '')])), '=').join(' and ')
     const sql = pathname.includes('/rpc/')
       ? `select ${pathname.split('/').pop()}(${pairs(body, '=>').join(', ')}) as result`
@@ -40,17 +41,15 @@ function supabaseApi(pool: any) {
 
 describe.skipIf(!url)('Postgres recipe', () => {
   const database = `stripe_events_${crypto.randomUUID().replaceAll('-', '')}`
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let admin: any, pool: any
+  let admin: pg.Pool, pool: pg.Pool
 
   beforeAll(async () => {
-    const { Pool } = (await importClient('pg')).default
-    admin = new Pool({ connectionString: url, max: 1 })
+    admin = new pg.Pool({ connectionString: url, max: 1 })
     await admin.query(`create database ${database}`)
     const connectionString = new URL(url!)
     connectionString.pathname = `/${database}`
     // As many connections as parallel deliveries in the suite
-    pool = new Pool({ connectionString: connectionString.href, max: 30 })
+    pool = new pg.Pool({ connectionString: connectionString.href, max: 30 })
 
     for (const role of ['anon', 'authenticated', 'service_role bypassrls'])
       await pool.query(`do $$ begin create role ${role}; exception when duplicate_object then null; end $$`)
@@ -72,15 +71,15 @@ describe.skipIf(!url)('Postgres recipe', () => {
     return postgresEventStore((sql: string, values: unknown[]) => pool.query(sql, values), leaseSeconds)
   })
 
+  const supabaseClient = () => createClient('http://127.0.0.1', 'service-role', { global: { fetch: supabaseApi(pool) } })
+
   runEventStoreSuite('supabaseEventStore', async (leaseSeconds) => {
-    const { createClient } = await importClient('@supabase/supabase-js')
     const supabaseEventStore = await recipe.store('supabaseEventStore')
-    return supabaseEventStore(createClient('http://127.0.0.1', 'service-role', { global: { fetch: supabaseApi(pool) } }), leaseSeconds)
+    return supabaseEventStore(supabaseClient(), leaseSeconds)
   })
 
   it('rejects when the database refuses the claim', async () => {
-    const { createClient } = await importClient('@supabase/supabase-js')
-    const store = (await recipe.store('supabaseEventStore'))(createClient('http://127.0.0.1', 'service-role', { global: { fetch: supabaseApi(pool) } }), 300)
+    const store = (await recipe.store('supabaseEventStore'))(supabaseClient(), 300)
 
     await expect(store.claim({ key: 'platform:evt_1', token: 'not a uuid' } as never)).rejects.toThrow(/uuid/)
   })

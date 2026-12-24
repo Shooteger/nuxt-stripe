@@ -21,6 +21,3 @@ export function readRecipe(name: string) {
     },
   }
 }
-
-/** The database clients are not dependencies of this repository, so their names must not be seen by TypeScript */
-export const importClient = (name: string) => import(/* @vite-ignore */ name)

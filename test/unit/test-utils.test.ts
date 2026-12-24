@@ -62,7 +62,8 @@ describe('mockStripeEvent', () => {
     expect(mockStripeEvent('account.updated', { account: 'acct_1' }).data.object.id).toBe('acct_1')
   })
 
-  it('makes a thin event that the SDK can parse', async () => {
+  // Added in stripe 22.0.2
+  it.skipIf(!('parseEventNotificationAsync' in Stripe.prototype))('makes a thin event that the SDK can parse', async () => {
     const related = { id: 'acct_1', type: 'v2.core.account', url: '/v2/core/accounts/acct_1' }
     const { body, headers } = await signStripeEvent(mockStripeEvent('v2.core.account[requirements].updated', { object: related }), secret)
     const parsed = await stripe.parseEventNotificationAsync(body, headers['stripe-signature']!, secret)
@@ -121,7 +122,7 @@ describe('createStripeMock', () => {
     expect(await stripe.paymentIntents.confirm('pi_1')).toMatchObject({ id: 'pi_1', object: 'payment_intent' })
     expect(await stripe.checkout.sessions.create({})).toMatchObject({ id: expect.any(String), object: 'checkout.session' })
     expect(await stripe.accounts.createPerson('acct_1', {})).toMatchObject({ id: expect.not.stringContaining('acct_1'), object: 'person' })
-    expect(await stripe.v2.core.accounts.create({ contact_email: 'a@example.com' })).toMatchObject({ object: 'v2.core.account' })
+    expect(await stripe.rawRequest('POST', '/v2/core/accounts', { contact_email: 'a@example.com' })).toMatchObject({ object: 'v2.core.account' })
     expect(mock.calls.at(-1)!.params).toEqual({ contact_email: 'a@example.com' })
     await expect(stripe.customers.retrieve('cus_1')).rejects.toMatchObject({ type: 'StripeInvalidRequestError', statusCode: 404 })
   })

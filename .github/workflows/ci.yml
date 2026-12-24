@@ -58,6 +58,56 @@ jobs:
       - run: pnpm exec playwright install --with-deps --only-shell chromium
       - run: pnpm run test:e2e
 
+  # The peer dependencies in the lowest version that package.json allows
+  oldest-stripe:
+    name: unit tests (oldest Stripe packages)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm add -D stripe@20.0.0 @stripe/stripe-js@9.0.0
+      - run: pnpm run dev:prepare
+      - run: pnpm exec vitest run --project unit --project nuxt
+
+  # The code of docs/recipes, against real databases
+  recipes:
+    name: event store recipes
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ['6379:6379']
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run dev:prepare
+      - run: pnpm exec vitest run --project unit test/recipes
+        env:
+          TEST_POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+          TEST_REDIS_URL: redis://127.0.0.1:6379
+
   # The packed module in a real app, on every supported combination of Nuxt and Nitro. The hosts are
   # defined in scripts/matrix.mjs, `pnpm test:matrix` runs the same thing locally.
   matrix:
@@ -73,6 +123,7 @@ jobs:
           - nuxt-3.21.0
           - nuxt-3
           - nuxt-4
+          - nuxt-4-without-stripe-js
           - nuxt-4-nitro-3
           - nuxt-5-nitro-3
           - nuxt-5-nitropack

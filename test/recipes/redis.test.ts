@@ -1,6 +1,8 @@
+import { Redis } from 'ioredis'
+import { createClient } from 'redis'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { runEventStoreSuite } from '../utils/event-store-suite'
-import { importClient, readRecipe } from './recipe'
+import { readRecipe } from './recipe'
 
 const url = process.env.TEST_REDIS_URL
 const recipe = readRecipe('event-store-redis')
@@ -12,13 +14,13 @@ describe.skipIf(!url)('Redis recipe', () => {
   let close: () => Promise<unknown>
 
   beforeAll(async () => {
-    const redis = (await importClient('redis')).createClient({ url })
+    const redis = createClient({ url })
     await redis.connect()
-    const ioredis = new (await importClient('ioredis')).Redis(url)
+    const ioredis = new Redis(url!)
 
     command = {
       redis: args => redis.sendCommand(args),
-      ioredis: ([name, ...args]) => ioredis.call(name, ...args),
+      ioredis: ([name, ...args]) => ioredis.call(name!, ...args),
     }
     close = () => Promise.all([redis.close(), ioredis.quit()])
   })
