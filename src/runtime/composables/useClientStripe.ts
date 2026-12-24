@@ -13,7 +13,8 @@ interface ClientStripeConfig {
 interface ClientStripeStore {
   stripe: Ref<Stripe | null>
   isLoading: Ref<boolean>
-  // Loads in flight, keyed by publishable key + options: concurrent calls share one promise
+  // Loads whose result is not stored yet, keyed by publishable key + options: concurrent calls
+  // share one promise
   pending: Map<string, Promise<Stripe | null>>
   // Instances loaded with another key or explicit options, so repeated calls get the same one
   // back instead of a new Stripe instance (and a new controller iframe) per call
@@ -59,6 +60,17 @@ function stableStringify(value: unknown): string {
   });
 }
 
+// Runs `publish` now, or after the hydration of a page that was rendered on the server. The server
+// renders without an instance and without a loading state, so the refs must not change before the
+// client has rendered the same.
+function afterHydration(nuxtApp: ReturnType<typeof useNuxtApp>, publish: () => void) {
+  if (nuxtApp.isHydrating && nuxtApp.payload.serverRendered) {
+    nuxtApp.hooks.hookOnce("app:suspense:resolve", publish);
+  } else {
+    publish();
+  }
+}
+
 export function useClientStripe() {
   const nuxtApp = useNuxtApp();
   const { stripe, isLoading, pending, instances } = useStore(nuxtApp);
@@ -72,6 +84,8 @@ export function useClientStripe() {
    * instance is created and returned, and the shared `stripe` ref and `isLoading` are left
    * untouched. Calling it again with the same key and options returns that same instance.
    * Explicit options replace the configured ones, they are not merged.
+   * Called while a page of the server hydrates (setup, plugins), it still returns the instance, but
+   * `stripe` and `isLoading` only change after the hydration.
    */
   async function _loadStripe(
     key?: string,
@@ -147,24 +161,24 @@ export function useClientStripe() {
     })();
 
     pending.set(cacheKey, load);
+
+    if (!isShared) {
+      const instance = await load;
+      if (instance) instances.set(cacheKey, instance);
+      pending.delete(cacheKey);
+      return instance;
+    }
+
     // isLoading describes the shared instance only: loading a separate one (another key, a
     // connected account) must not flip `v-if="isLoading"` branches that guard the shared one
-    if (isShared) isLoading.value = true;
-
-    try {
-      const instance = await load;
-      if (instance) {
-        if (isShared) {
-          stripe.value = instance;
-        } else {
-          instances.set(cacheKey, instance);
-        }
-      }
-      return instance;
-    } finally {
+    afterHydration(nuxtApp, () => isLoading.value = pending.has(cacheKey));
+    const instance = await load;
+    afterHydration(nuxtApp, () => {
+      if (instance) stripe.value = instance;
+      isLoading.value = false;
       pending.delete(cacheKey);
-      if (isShared) isLoading.value = false;
-    }
+    });
+    return instance;
   }
 
   // Only register the auto-load when called from a component's setup; elsewhere (plugins,

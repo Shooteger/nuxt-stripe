@@ -105,14 +105,17 @@ test.describe('server components and lazy hydration', () => {
   })
 })
 
-// Known problem: loadStripe() sets `isLoading` right away, so a call before the end of the hydration
-// (in setup, or in a client plugin) renders something else than the server did. Playwright reports
-// this test as failed as soon as it passes: remove `.fail` then.
-test.fail('a load that starts in setup causes no hydration mismatch', async ({ page, request, serve, stripeJs }) => {
-  const { url } = await serve('hybrid', ENV)
-  expect(await (await request.get(`${url}/setup`)).text()).toContain('<p data-testid="first">empty</p>')
+// The server renders neither an instance nor a loading state, so the refs must not change earlier
+for (const { path, start } of [
+  { path: '/setup', start: 'in setup' },
+  { path: '/early', start: 'in a plugin that waits for it' },
+]) {
+  test(`a load that starts ${start} causes no hydration mismatch`, async ({ page, request, serve, stripeJs }) => {
+    const { url } = await serve('hybrid', ENV)
+    expect(await (await request.get(url + path)).text()).toContain('<p data-testid="first">empty</p>')
 
-  await open(page, `${url}/setup`)
-  await expect(page.getByTestId('first')).toHaveText('instance 1 pk_test_fakeEnv')
-  expect(await stripeJs.calls()).toHaveLength(1)
-})
+    await open(page, url + path)
+    await expect(page.getByTestId('first')).toHaveText('instance 1 pk_test_fakeEnv')
+    expect(await stripeJs.calls()).toHaveLength(1)
+  })
+}

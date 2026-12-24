@@ -378,6 +378,66 @@ describe('useClientStripe', () => {
     })
   })
 
+  // The page that causes the mismatches is in test/e2e/hybrid.spec.ts
+  describe('while a page of the server hydrates', () => {
+    beforeEach(() => {
+      stripeConfig().manualClientLoad = true
+      Object.assign(useNuxtApp(), { isHydrating: true })
+      useNuxtApp().payload.serverRendered = true
+    })
+
+    afterEach(() => {
+      Object.assign(useNuxtApp(), { isHydrating: false })
+      useNuxtApp().payload.serverRendered = false
+    })
+
+    // Like nuxtApp.deferHydration()
+    async function finishHydration() {
+      Object.assign(useNuxtApp(), { isHydrating: false })
+      await useNuxtApp().callHook('app:suspense:resolve')
+    }
+
+    it('returns the instance, but changes the refs only afterwards', async () => {
+      const { stripe, isLoading, loadStripe } = useClientStripe()
+
+      const load = loadStripe()
+      expect(isLoading.value).toBe(false)
+      const instance = await load
+      expect(instance).toBeInstanceOf(FakeStripe)
+      expect(stripe.value).toBeNull()
+      expect(await loadStripe()).toBe(instance)
+
+      await finishHydration()
+      expect(stripe.value).toBe(instance)
+      expect(isLoading.value).toBe(false)
+      expect(stripeJs.loadStripe).toHaveBeenCalledTimes(1)
+    })
+
+    it('shows the loading state when Stripe.js needs longer than the hydration', async () => {
+      stripeJs.manual = true
+      const { stripe, isLoading, loadStripe } = useClientStripe()
+
+      const load = loadStripe()
+      await finishHydration()
+      expect(isLoading.value).toBe(true)
+
+      await vi.waitFor(() => expect(stripeJs.pending).toHaveLength(1))
+      stripeJs.pending[0]!.resolve(undefined)
+      const instance = await load
+      expect(stripe.value).toBe(instance)
+      expect(isLoading.value).toBe(false)
+    })
+
+    it('does not wait on a page that was not rendered on the server', async () => {
+      useNuxtApp().payload.serverRendered = false
+      const { stripe, loadStripe } = useClientStripe()
+
+      const instance = await loadStripe()
+      expect(stripe.value).toBe(instance)
+      expect(stripe.value).toBeInstanceOf(FakeStripe)
+    })
+  })
+
   describe('arguments', () => {
     beforeEach(() => {
       stripeConfig().manualClientLoad = true

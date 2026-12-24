@@ -2,7 +2,7 @@
 const mode = process.env.E2E_MODE
 
 const views = {
-  StripePage: ['/', '/about', '/prerendered', '/swr', '/isr', '/cached', '/client-only'],
+  StripePage: ['/', '/about', '/prerendered', '/swr', '/isr', '/cached', '/client-only', '/early'],
   PlainPage: ['/plain'],
   IslandsPage: ['/islands'],
   LazyPage: ['/lazy'],
