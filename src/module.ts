@@ -56,15 +56,14 @@ const mergeConfig = createDefu((object, key, value) => {
   }
 });
 
-// Moves the `key` of v1 and @unlok-co/nuxt-stripe to its current name, in place. It is always
-// removed: a leftover would be serialized a second time, and Nitro would fill it from the env.
-// Returns true when there was one.
-function renameLegacyKey(config: unknown, name: "secretKey" | "publishableKey"): boolean {
-  if (!isPlainObject(config) || !("key" in config)) return false;
+// Removes the `key` of v1 and @unlok-co/nuxt-stripe from a config and returns it, or undefined when
+// there is none. Always removed: a leftover would be serialized a second time, and Nitro would fill
+// it from the env.
+function takeLegacyKey(config: unknown): string | undefined {
+  if (!isPlainObject(config) || !("key" in config)) return undefined;
   const { key } = config;
   delete config.key;
-  if (!config[name] && typeof key === "string") config[name] = key;
-  return true;
+  return typeof key === "string" ? key : "";
 }
 
 function isInstalled(id: string, rootDir: string): boolean {
@@ -137,19 +136,13 @@ const module: NuxtModule<ModuleOptions> = defineNuxtModule<ModuleOptions>({
       throw new Error(`[@shooteger/nuxt-stripe] \`${secretPath}\` is a secret key (sk_... / rk_... / whsec_...). It would be exposed to the browser. Only your publishable key (pk_...) belongs there, as \`publishableKey\`. Put the secret key in \`stripe.server.secretKey\` or NUXT_STRIPE_SECRET_KEY.`);
     }
 
-    // Each source on its own and before merging, so runtimeConfig still wins over the module options
-    const legacyKeys: [source: string, name: "secretKey" | "publishableKey", config: unknown][] = [
-      ["stripe.server", "secretKey", options.server],
+    // runtimeConfig first, it wins over the module options
+    const legacyKeys = ([
       ["runtimeConfig.stripe", "secretKey", privateConfig.stripe],
-      ["stripe.client", "publishableKey", options.client],
+      ["stripe.server", "secretKey", options.server],
       ["runtimeConfig.public.stripe", "publishableKey", publicConfig.stripe],
-    ];
-    for (const [source, name, config] of legacyKeys) {
-      if (renameLegacyKey(config, name)) {
-        const variable = name === "secretKey" ? "NUXT_STRIPE_SECRET_KEY" : "NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY";
-        logger.warn(`\`${source}.key\` is now \`${source}.${name}\` (env variable: ${variable}). The old name still works in the config, but will be removed in the next major version.`);
-      }
-    }
+      ["stripe.client", "publishableKey", options.client],
+    ] as const).map(([source, name, config]) => ({ source, name, key: takeLegacyKey(config) }));
 
     const clientConfig = mergeConfig(
       (publicConfig.stripe ?? {}) as Partial<ClientStripeOptions>,
@@ -162,6 +155,19 @@ const module: NuxtModule<ModuleOptions> = defineNuxtModule<ModuleOptions>({
       options.server
     ) as ServerStripeOptions;
     privateConfig.stripe = serverConfig;
+
+    // Only fills a gap: a leftover must not replace the key that is configured with the new name
+    for (const { source, name, key } of legacyKeys) {
+      if (key === undefined) continue;
+      const config: { secretKey?: string; publishableKey?: string } = name === "secretKey" ? serverConfig : clientConfig;
+      if (key && config[name]) {
+        logger.warn(`\`${source}.key\` is ignored, because \`${name}\` is configured as well. Remove the old name.`);
+        continue;
+      }
+      if (key) config[name] = key;
+      const variable = name === "secretKey" ? "NUXT_STRIPE_SECRET_KEY" : "NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY";
+      logger.warn(`\`${source}.key\` is now \`${source}.${name}\` (env variable: ${variable}). The old name still works in the config, but will be removed in the next major version.`);
+    }
 
     if (isWrongSecretKey(serverConfig.secretKey)) {
       throw new Error("[@shooteger/nuxt-stripe] `stripe.server.secretKey` (`runtimeConfig.stripe.secretKey`) is a publishable key (pk_...) or a webhook secret (whsec_...). Stripe rejects every request made with it. Put your secret key (sk_... or rk_...) there, or leave it out and set NUXT_STRIPE_SECRET_KEY.");

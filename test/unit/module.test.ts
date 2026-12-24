@@ -215,17 +215,43 @@ describe('module setup', () => {
       expect(output).not.toContain('_OLD')
     })
 
-    it('prefers the new name, but a runtimeConfig key still wins over the module options', async () => {
+    // Otherwise an upgrade would silently switch to the key of another Stripe account
+    it.each([
+      ['a leftover in runtimeConfig, the key in the module options', {
+        stripe: { server: { secretKey: 'sk_test_NEW' }, client: { publishableKey: 'pk_test_NEW' } },
+        runtimeConfig: { stripe: { key: 'sk_test_OLD' }, public: { stripe: { key: 'pk_test_OLD' } } },
+      }, ['`runtimeConfig.stripe.key` is ignored', '`runtimeConfig.public.stripe.key` is ignored']],
+      ['a leftover in the module options, the key in runtimeConfig', {
+        stripe: { server: { key: 'sk_test_OLD' }, client: { key: 'pk_test_OLD' } },
+        runtimeConfig: { stripe: { secretKey: 'sk_test_NEW' }, public: { stripe: { publishableKey: 'pk_test_NEW' } } },
+      }, ['`stripe.server.key` is ignored', '`stripe.client.key` is ignored']],
+      ['both in one place', {
+        stripe: { server: { key: 'sk_test_OLD', secretKey: 'sk_test_NEW' }, client: { key: 'pk_test_OLD', publishableKey: 'pk_test_NEW' } },
+      }, ['`stripe.server.key` is ignored', '`stripe.client.key` is ignored']],
+    ])('never replaces a key with the new name (%s)', async (_label, overrides, warnings) => {
+      let config: Nuxt['options']['runtimeConfig'] | undefined
+      const output = (await captureOutput(async () => {
+        config = (await load(overrides as unknown as NuxtConfig, bareDir)).options.runtimeConfig
+      })).join('')
+
+      expect(config?.stripe).toMatchObject({ secretKey: 'sk_test_NEW' })
+      expect(config?.public.stripe).toMatchObject({ publishableKey: 'pk_test_NEW' })
+      expect(JSON.stringify(config)).not.toContain('_OLD')
+      for (const warning of warnings) expect(output).toContain(warning)
+      expect(output).not.toContain('still works')
+      expect(output).not.toMatch(/_OLD|_NEW/)
+    })
+
+    it('prefers runtimeConfig over the module options when both only have the old name', async () => {
       let config: Nuxt['options']['runtimeConfig'] | undefined
       await captureOutput(async () => {
         config = (await load({
-          stripe: { server: { key: 'sk_ignored' }, client: { publishableKey: 'pk_options' } },
-          runtimeConfig: { public: { stripe: { key: 'pk_runtime_config' } } },
-        } as unknown as NuxtConfig)).options.runtimeConfig
+          stripe: { server: { key: 'sk_test_options' } },
+          runtimeConfig: { stripe: { key: 'sk_test_runtime', secretKey: '' } },
+        } as unknown as NuxtConfig, bareDir)).options.runtimeConfig
       })
 
-      expect(config?.stripe).toMatchObject({ secretKey: 'sk_test123' })
-      expect(config?.public.stripe).toMatchObject({ publishableKey: 'pk_runtime_config' })
+      expect(config?.stripe).toMatchObject({ secretKey: 'sk_test_runtime' })
     })
 
     // The old way to declare NUXT_PUBLIC_STRIPE_KEY: left in place, Nitro would fill it from the env
