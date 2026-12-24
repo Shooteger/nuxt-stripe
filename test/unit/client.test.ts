@@ -1,0 +1,292 @@
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import Stripe from 'stripe'
+import * as nitro2 from '../../src/runtime/server/legacy'
+import * as nuxt from '../../src/runtime/server/services'
+import { runtime } from '../utils/serverRuntime'
+import { startStripeServer } from '../utils/stripeServer'
+
+vi.mock('nuxt/server', async original => (await import('../utils/serverRuntime')).mockNuxtServer(await original()))
+vi.mock('nitropack/runtime', async () => (await import('../utils/serverRuntime')).nitropackRuntime)
+
+const api = await startStripeServer()
+afterAll(() => api.close())
+
+const isVersion20 = Stripe.PACKAGE_VERSION.startsWith('20.')
+const newEvent = () => ({ context: {} })
+const setConfig = (stripe: Record<string, unknown>) => {
+  runtime.config = { stripe: { options: api.options, ...stripe } }
+}
+
+// A key of its own for each test: the platform clients live as long as the process
+let keys = 0
+let secretKey: string
+
+beforeEach(() => {
+  vi.unstubAllEnvs()
+  vi.restoreAllMocks()
+  runtime.reset()
+  api.reset()
+  secretKey = `sk_test_${++keys}`
+  setConfig({ secretKey })
+})
+
+const accountsOfRequests = () => api.requests.map(({ headers }) => headers['stripe-account'])
+
+describe.each([
+  { variant: 'nuxt/server', ...nuxt },
+  { variant: 'nitropack/runtime', ...nitro2 },
+])('server client ($variant)', ({ variant, useServerStripe, createServerStripe }) => {
+  describe('platform', () => {
+    it('is one client for all events and for the code outside of a request', async () => {
+      const stripe = useServerStripe(newEvent())
+
+      expect(stripe).toBeInstanceOf(Stripe)
+      expect(useServerStripe(newEvent())).toBe(stripe)
+      expect(createServerStripe()).toBe(stripe)
+
+      await stripe.balance.retrieve()
+      expect(api.requests[0]!.headers.authorization).toBe(`Bearer ${secretKey}`)
+      expect(accountsOfRequests()).toEqual([undefined])
+    })
+
+    it('reads the config of its own runtime for each call', () => {
+      const event = newEvent()
+      useServerStripe(event)
+      useServerStripe(event)
+      createServerStripe()
+
+      // Nitro 2 applies the env for each event (bindings on Cloudflare), `nuxt/server` has one config
+      expect(runtime.configReads).toEqual(variant === 'nuxt/server'
+        ? { nuxt: [[], [], []], nitro2: [] }
+        : { nuxt: [], nitro2: [[event], [event], [undefined]] })
+    })
+
+    it('uses the configured options, also from a frozen runtime config', () => {
+      runtime.config = Object.freeze({ stripe: Object.freeze({ secretKey, options: Object.freeze({ maxNetworkRetries: 4, apiVersion: '2025-01-27.acacia' }) }) })
+      const stripe = useServerStripe(newEvent())
+
+      expect(stripe.getMaxNetworkRetries()).toBe(4)
+      expect(stripe.getApiField('version')).toBe('2025-01-27.acacia')
+    })
+
+    it('does not depend on the order of the options', () => {
+      setConfig({ secretKey, options: { timeout: 1000, maxNetworkRetries: 1 } })
+      const stripe = useServerStripe(newEvent())
+      setConfig({ secretKey, options: { maxNetworkRetries: 1, timeout: 1000 } })
+      expect(useServerStripe(newEvent())).toBe(stripe)
+      setConfig({ secretKey, options: { maxNetworkRetries: 2, timeout: 1000 } })
+      expect(useServerStripe(newEvent())).not.toBe(stripe)
+    })
+
+    it('never mixes two keys in parallel requests', async () => {
+      await Promise.all(Array.from({ length: 40 }, async (_, i) => {
+        setConfig({ secretKey: `${secretKey}_${i % 2}` })
+        const stripe = useServerStripe(newEvent())
+        await stripe.customers.retrieve(`cus_${i % 2}`)
+      }))
+
+      expect(api.requests).toHaveLength(40)
+      for (const { url, headers } of api.requests) {
+        expect(headers.authorization).toBe(`Bearer ${secretKey}_${url.at(-1)}`)
+      }
+    })
+
+    it('keeps the ten clients that were used last', () => {
+      const get = (n: number) => {
+        setConfig({ secretKey: `${secretKey}_${n}` })
+        return useServerStripe(newEvent())
+      }
+      const clients = Array.from({ length: 10 }, (_, n) => get(n))
+      expect(get(0)).toBe(clients[0])
+      get(10)
+
+      expect(get(0)).toBe(clients[0])
+      expect(get(1)).not.toBe(clients[1])
+    })
+  })
+
+  describe('config errors', () => {
+    it.each(['', undefined])('names the variable when there is no key (%j)', (key) => {
+      setConfig({ secretKey: key })
+      expect(() => useServerStripe(newEvent())).toThrowError(/NUXT_STRIPE_E001.*NUXT_STRIPE_SECRET_KEY/)
+      expect(() => createServerStripe({ stripeAccount: 'acct_1' })).toThrowError(/NUXT_STRIPE_E001/)
+    })
+
+    it('throws the same when the module is not installed', () => {
+      runtime.config = {}
+      expect(() => createServerStripe()).toThrowError(/NUXT_STRIPE_E001/)
+    })
+
+    it('names the old variable, without its value', () => {
+      vi.stubEnv('NUXT_STRIPE_KEY', 'sk_live_from_old_env')
+      setConfig({ secretKey: '' })
+      expect(() => useServerStripe(newEvent())).toThrowError(/NUXT_STRIPE_E001.*no longer read: NUXT_STRIPE_KEY/)
+      expect(() => useServerStripe(newEvent())).not.toThrowError(/sk_live_from_old_env/)
+    })
+
+    it.each(['pk_test_wrong_slot', ' pk_live_wrong_slot', 'whsec_wrong_slot'])('rejects a key that is no secret key, without its value (%s)', (key) => {
+      setConfig({ secretKey: key })
+      expect(() => useServerStripe(newEvent())).toThrowError(/NUXT_STRIPE_E002/)
+      expect(() => useServerStripe(newEvent())).not.toThrowError(/wrong_slot/)
+    })
+
+    it.each([undefined, null, {}, 'event'])('throws without an event (%j)', (event) => {
+      expect(() => useServerStripe(event as never)).toThrowError(/NUXT_STRIPE_E003/)
+    })
+
+    it('does not keep a client whose options the SDK rejects', () => {
+      setConfig({ secretKey, options: { notAStripeOption: true } })
+      expect(() => useServerStripe(newEvent())).toThrowError(/Config object may only contain/)
+      expect(() => useServerStripe(newEvent())).toThrowError(/Config object may only contain/)
+    })
+  })
+
+  describe('connected account', () => {
+    it('creates a client for each call that sends the account', async () => {
+      const event = newEvent()
+      const stripe = useServerStripe(event, { stripeAccount: 'acct_1' })
+      await stripe.balance.retrieve()
+      await createServerStripe({ stripeAccount: 'acct_2' }).balance.retrieve()
+
+      expect(accountsOfRequests()).toEqual(['acct_1', 'acct_2'])
+      expect(useServerStripe(event, { stripeAccount: 'acct_1' })).not.toBe(stripe)
+    })
+
+    it.each([
+      undefined, null, {}, 'acct_1',
+      ...[undefined, null, '', 'acct_', 'acct_1\n', ' acct_1', 'acct_1/x', 'cus_1', 1, ['acct_1']].map(stripeAccount => ({ stripeAccount })),
+    ])('never becomes the platform account when the second argument is %j', (scope) => {
+      expect(() => useServerStripe(newEvent(), scope as never)).toThrowError(/NUXT_STRIPE_E004/)
+      expect(() => createServerStripe(scope as never)).toThrowError(/NUXT_STRIPE_E004/)
+    })
+  })
+})
+
+// The build of the SDK for edge runtimes has no Node client: `createNodeHttpClient` throws there
+describe.each(['node', 'fetch'])('requests with the %s client', (type) => {
+  const { createServerStripe } = nuxt
+  const blocked = { type: 'StripeInvalidRequestError', code: 'NUXT_STRIPE_E005' }
+
+  function create(account?: string): Stripe {
+    if (type === 'fetch') {
+      vi.spyOn(Stripe, 'createNodeHttpClient').mockImplementation(() => {
+        throw new Error('not available in non-Node environments')
+      })
+    }
+    const stripe = account ? createServerStripe({ stripeAccount: account }) : createServerStripe()
+    expect(stripe.getApiField('httpClient').getClientName()).toBe(type)
+    return stripe
+  }
+
+  describe('of a client for acct_1', () => {
+    it.each([
+      undefined,
+      ...[undefined, null, '', 'acct_1'].map(stripeAccount => ({ stripeAccount })),
+      { maxNetworkRetries: 1 },
+    ])('run on acct_1 with the options %j', async (options) => {
+      await create('acct_1').customers.create({ name: 'A' }, options as Stripe.RequestOptions)
+      expect(accountsOfRequests()).toEqual(['acct_1'])
+    })
+
+    it.each([
+      { stripeAccount: 'acct_2' },
+      { stripeContext: 'acct_2' },
+      { stripeAccount: 'acct_2', maxNetworkRetries: 2 },
+    ])('are blocked with the options %j', async (options) => {
+      const stripe = create('acct_1')
+      await expect(stripe.customers.create({ name: 'A' }, options as Stripe.RequestOptions)).rejects.toMatchObject(blocked)
+      await expect(stripe.customers.list({}, options as Stripe.RequestOptions).autoPagingToArray({ limit: 10 })).rejects.toMatchObject(blocked)
+      expect(api.requests).toEqual([])
+    })
+
+    it.each<Record<string, string>>([
+      { 'Stripe-Account': 'acct_2' },
+      { 'STRIPE-account': 'acct_2' },
+      { 'stripe-account': '' },
+      { 'stripe-context': 'acct_2' },
+      { 'stripe-account': 'acct_1', 'stripe-context': 'acct_1' },
+    ])('are blocked with the headers %j', async (additionalHeaders) => {
+      const stripe = create('acct_1')
+      await expect(stripe.rawRequest('POST', '/v1/customers', { name: 'A' }, { additionalHeaders })).rejects.toMatchObject(blocked)
+      expect(api.requests).toEqual([])
+    })
+
+    it('are blocked with options in the place of the parameters', async () => {
+      const stripe = create('acct_1')
+      for (const options of [{ stripeAccount: 'acct_2' }, { stripeContext: 'acct_2' }]) {
+        await expect(stripe.customers.retrieve('cus_1', options as never)).rejects.toMatchObject(blocked)
+        await expect(stripe.paymentIntents.capture('pi_1', options as never)).rejects.toMatchObject(blocked)
+      }
+      expect(api.requests).toEqual([])
+    })
+
+    it('stay on acct_1 on every page, in raw requests and in version 2 of the API', async () => {
+      api.reply = ({ url }) => ({
+        body: url.startsWith('/v1/customers')
+          ? { object: 'list', data: [{ id: `cus_${api.requests.length}` }], has_more: api.requests.length < 3, url: '/v1/customers' }
+          : { data: [], next_page_url: null },
+      })
+      const stripe = create('acct_1')
+
+      expect(await stripe.customers.list({ limit: 1 }).autoPagingToArray({ limit: 10 })).toHaveLength(3)
+      await stripe.rawRequest('GET', '/v1/customers')
+      await stripe.v2.core.events.list({ object_id: 'pi_1' } as never)
+      expect(accountsOfRequests()).toEqual(['acct_1', 'acct_1', 'acct_1', 'acct_1', 'acct_1'])
+
+      await expect(stripe.v2.core.events.retrieve('evt_1', {}, { stripeContext: 'acct_2' })).rejects.toMatchObject(blocked)
+      expect(api.requests).toHaveLength(5)
+    })
+
+    it.skipIf(!('withStripeContext' in Stripe.prototype))('are blocked after withStripeContext()', async () => {
+      const other = create('acct_1').withStripeContext('acct_2' as never)
+      await expect(other.balance.retrieve()).rejects.toMatchObject(blocked)
+      expect(api.requests).toEqual([])
+    })
+  })
+
+  describe('of the platform client', () => {
+    // Up to stripe 20 this is a request option, later versions send it as a parameter
+    it('never run on the platform when an account is in the place of the parameters', async () => {
+      const stripe = create()
+      for (const call of [
+        () => stripe.customers.retrieve('cus_1', { stripeAccount: 'acct_2' } as never),
+        () => stripe.paymentIntents.capture('pi_1', { stripeAccount: 'acct_2' } as never),
+        () => stripe.rawRequest('GET', '/v1/customers?limit=1&stripeContext[a]=acct_2'),
+      ]) {
+        await call().catch(error => expect(error).toMatchObject(blocked))
+      }
+      expect(accountsOfRequests()).toEqual(isVersion20 ? ['acct_2', 'acct_2'] : [])
+    })
+
+    // Version 20 removes it from the parameters of a raw request without a trace
+    it.skipIf(isVersion20)('are blocked with an account in a JSON body', async () => {
+      await expect(create().rawRequest('POST', '/v2/core/accounts', { stripeAccount: 'acct_2' })).rejects.toMatchObject(blocked)
+      expect(api.requests).toEqual([])
+    })
+
+    it('may contain the name in metadata and values', async () => {
+      const stripe = create()
+      await stripe.customers.create({ name: 'stripeAccount=acct_2&stripeAccount=acct_2', metadata: { stripeAccount: 'acct_2' } })
+      await stripe.rawRequest('POST', '/v2/core/accounts', { url: 'https://shop.example/?stripeAccount=acct_2', metadata: { stripeAccount: 'acct_2' } })
+      expect(accountsOfRequests()).toEqual([undefined, undefined])
+    })
+  })
+
+  // `fetchRelatedObject()` takes the path from the event. Later versions of the SDK check it as well
+  it('are never sent to another host', async () => {
+    const other = await startStripeServer()
+    const host = `127.0.0.1:${other.options.port}`
+    const stripe = create()
+    const client = stripe.getApiField('httpClient')
+
+    for (const path of [`//${host}/x`, `http://${host}/x`, `/\\${host}/x`, `/\t/${host}/x`, `@${host}/x`, `.${host}/x`, '']) {
+      await expect(stripe.rawRequest('GET', path)).rejects.toThrowError()
+      const response = await client.makeRequest('127.0.0.1', String(api.options.port), path, 'GET', {}, '', 'http', 1000)
+      expect(response.getStatusCode()).toBe(400)
+      expect(await response.toJSON()).toMatchObject({ error: { code: 'NUXT_STRIPE_E019' } })
+    }
+    expect(api.requests).toEqual([])
+    expect(other.requests).toEqual([])
+    await other.close()
+  })
+})

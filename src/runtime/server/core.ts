@@ -1,55 +1,84 @@
-import Stripe from 'stripe'
-import { NuxtStripeError } from '../errors'
-import type { StripeRequestEvent } from '../types'
-import { isWrongSecretKey } from '../utils/keys'
-import { env } from './guard'
+import type Stripe from 'stripe'
+import { logHookError } from './adapter'
+import type { StripeErrorCode } from '../errors'
 
-// Everything the server side does, without an import from a server runtime. Nuxt 5 (and Nuxt 4 with
-// Nitro 3) runs the files in `services/`, which import from `nuxt/server`. Nitro 2 runs the ones in
-// `legacy/`, which import from `nitropack/runtime`. Both only pass on the config.
+// What the files of the server side share, without an import from a server runtime. Nuxt 5 (and
+// Nuxt 4 with Nitro 3) runs the files in `services/`, which import from `nuxt/server`. Nitro 2 runs
+// the ones in `legacy/`, which import from `nitropack/runtime`. Both pass their adapter to this code.
 // The startup check is in guard.ts.
 
-type StripeOptions = ConstructorParameters<typeof Stripe>[1]
+export type StripeOptions = NonNullable<ConstructorParameters<typeof Stripe>[1]>
 
-interface PrivateStripeConfig {
+export interface PrivateStripeConfig {
   secretKey?: string
   options?: StripeOptions
+  webhookSecrets?: Record<string, unknown>
 }
 
-/**
- * Returns the Stripe instance of a request, created on the first call and cached on the event.
- * `readConfig` is only called when there is no instance yet.
- */
-export function resolveStripe(event: StripeRequestEvent, readConfig: () => unknown): Stripe {
-  // The instance is cached on the event, so there is nothing to work with outside a request
-  // (Nitro plugins, tasks) or when the handler forgot to pass its event on
-  if (!event || typeof event !== 'object' || !event.context) {
-    throw new NuxtStripeError('NUXT_STRIPE_E003')
+/** Where the DevTools listen. Only the dev server sets it */
+export function devtoolsSink(): ((message: object) => void) | undefined {
+  return (globalThis as Record<symbol, unknown>)[Symbol.for('@shooteger/nuxt-stripe:devtools')] as ReturnType<typeof devtoolsSink>
+}
+
+type Hook = (payload: unknown) => unknown
+
+/** The part of `hookable` that the adapters use. The typed hooks only exist in apps that use this module */
+export interface Hooks {
+  callHook(name: string, payload: unknown): unknown
+  callHookWith?(caller: (hooks: Hook[]) => void, name: string, payload: unknown): void
+}
+
+/** Runs the handlers in the same tick. A handler that fails is logged */
+export function callHookSync(hooks: Hooks, name: string, payload: unknown): void {
+  const call = (handler: Hook) => {
+    try {
+      Promise.resolve(handler(payload)).catch(error => logHookError(name, error))
+    }
+    catch (error) {
+      logHookError(name, error)
+    }
   }
+  // With Nitro 2, `callHook` starts in a later tick. The hooks of Nitro 3 have no `callHookWith`:
+  // there `callHook` starts right away, and only waits after a handler that returns a promise
+  if (hooks.callHookWith) hooks.callHookWith(handlers => handlers.forEach(call), name, payload)
+  else call(() => hooks.callHook(name, payload))
+}
 
-  // Return existing instance if already initialized in event context
-  if (event.context._stripe) {
-    return event.context._stripe
+const lastLogs = new Map<StripeErrorCode, number>()
+
+/** For what anybody can cause with a request: at most one line per minute for each code */
+export function logRarely(level: 'warn' | 'error', code: StripeErrorCode, message: string): void {
+  const now = Date.now()
+  if (now - (lastLogs.get(code) ?? -Infinity) < 60_000) return
+  lastLogs.set(code, now)
+  console[level](message)
+}
+
+/** Reads at most `maxBytes`. `undefined`: something else has read the body, or the client is gone */
+export async function readStream(stream: ReadableStream<Uint8Array>, maxBytes: number): Promise<Uint8Array | 'too-large' | undefined> {
+  const chunks: Uint8Array[] = []
+  let size = 0
+  try {
+    const reader = stream.getReader()
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) return concat(chunks, size)
+      size += value.byteLength
+      if (size > maxBytes) return 'too-large'
+      chunks.push(value)
+    }
   }
-
-  // `stripe` is missing when the module is not in `modules` (e.g. the runtime was imported by path)
-  const { secretKey, options } = ((readConfig() as { stripe?: unknown } | undefined)?.stripe ?? {}) as PrivateStripeConfig
-
-  // stripe-node would throw "Neither apiKey nor config.authenticator provided" here anyway;
-  // throw an error that says what to configure instead
-  if (!secretKey) {
-    throw new NuxtStripeError('NUXT_STRIPE_E001', env('NUXT_STRIPE_KEY') ? { 'no longer read': 'NUXT_STRIPE_KEY' } : undefined)
+  catch {
+    return undefined
   }
+}
 
-  if (isWrongSecretKey(secretKey)) {
-    throw new NuxtStripeError('NUXT_STRIPE_E002')
+export function concat(chunks: Uint8Array[], size: number): Uint8Array {
+  const bytes = new Uint8Array(size)
+  let offset = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.byteLength
   }
-
-  // @docs — https://stripe.com/docs/api/versioning
-  const stripe = new Stripe(secretKey, options)
-
-  // Store the initialized Stripe instance in the event context for future use
-  event.context._stripe = stripe
-
-  return stripe
+  return bytes
 }
