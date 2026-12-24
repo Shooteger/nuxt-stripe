@@ -12,7 +12,7 @@
 
 ## A route that calls Stripe
 
-Point the Stripe client to the mock with `mock.options`. The example uses [`@nuxt/test-utils`](https://nuxt.com/docs/getting-started/testing) and Vitest.
+Point the Stripe client to the mock with `mock.options`. Do not only set `NUXT_STRIPE_OPTIONS_HOST`: Nuxt ignores a variable when the option is not in the config, and the requests go to the real Stripe. The example uses [`@nuxt/test-utils`](https://nuxt.com/docs/getting-started/testing) and Vitest.
 
 ```ts
 // file: test/checkout.test.ts

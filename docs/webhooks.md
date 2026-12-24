@@ -127,7 +127,7 @@ Some requests never reach your handler:
 | The signature is missing, wrong, or older than 5 minutes | 400 |
 | The body is larger than 2 MiB | 413 |
 | A test event with a live key, or a live event with a test key. Stripe sends test events to live Connect endpoints too | 200, skipped |
-| No secret is set for this route. A placeholder such as `''`, `changeme` or `whsec_xxx` does not count: a secret starts with `whsec_` | 500 |
+| No secret is set for this route. A placeholder such as `''`, `changeme` or `whsec_xxx` does not count | 500 |
 
 On Cloudflare with Nitro 2, and on Nuxt 4 with Nitro 3, the whole body is read before the module sees it. There, only the limit of your host or proxy protects your server from endless bodies, not the 2 MiB.
 

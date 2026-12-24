@@ -17,7 +17,9 @@ The [Nuxt DevTools](https://devtools.nuxt.com) 4 have a tab called Stripe:
 | Requests | Each request to Stripe with its account and request id. Warns when an account seems to be missing and when a request runs twice |
 | Test cards | Card numbers by scenario |
 
-The panel needs `@nuxt/devtools` 4. Newer versions of Nuxt do not install it by themselves any more, then add it: `pnpm add -D @nuxt/devtools`. With older DevTools there is only the terminal.
+The panel needs `@nuxt/devtools` 4. Newer versions of Nuxt 4 do not install it by themselves any more, then add it: `pnpm add -D @nuxt/devtools`.
+
+There is no panel with Nuxt 3, only the terminal. Keep the DevTools that Nuxt 3 brings along. Version 4 needs Vite 8, so the dev server of Nuxt 3 does not start with it.
 
 Each list keeps the last 200 entries and shows the newest 50. They are gone when you restart the dev server.
 
