@@ -111,7 +111,7 @@ stripe listen --events checkout.session.completed --forward-to localhost:3000/ap
 | Look up a message like `NUXT_STRIPE_E001` | [Errors](./docs/errors.md) |
 | Change an option | [Configuration](./docs/configuration.md) |
 
-The [playground](./playground) is a small shop with a seller, and it needs no Stripe account. Clone the repository and run `pnpm install && pnpm dev`.
+The [playground](./playground) is a small shop with a seller, and it needs no Stripe account. Clone the repository and run `pnpm install && pnpm dev`. Only the tab Stripe CLI of the DevTools starts the real program, which refuses the made-up key.
 
 ## Three rules
 
