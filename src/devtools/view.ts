@@ -1,0 +1,296 @@
+import { ERRORS } from '../runtime/errors'
+import type { StripeErrorCode } from '../runtime/errors'
+import type { StripeWebhookOutcome } from '../runtime/types'
+import type { Overview } from './agent'
+import { requestWarnings } from './state'
+import type { RequestEntry, WebhookEntry } from './state'
+
+type Color = 'default' | 'success' | 'warning' | 'danger' | 'info'
+
+/** An element of the panel. The DevTools have the components, so no client code is needed */
+interface Node {
+  type: string
+  props: Record<string, unknown>
+  children?: Node[]
+  on?: Record<string, unknown>
+}
+
+export interface PanelSpec {
+  root: string
+  elements: Record<string, Omit<Node, 'children'> & { children: string[] }>
+}
+
+export interface PanelData {
+  overview: Overview
+  /** Command for `stripe listen` by route */
+  listen: Record<string, string>
+  webhooks: readonly WebhookEntry[]
+  requests: readonly RequestEntry[]
+  canReplay: (entry: WebhookEntry) => boolean
+}
+
+const MAX_ROWS = 50
+
+const column = (children: Node[], props = {}): Node => ({ type: 'Stack', props: { gap: 8, ...props }, children })
+const row = (children: Node[], props = {}): Node => ({ type: 'Stack', props: { direction: 'row', gap: 8, align: 'center', wrap: true, ...props }, children })
+const text = (text: string, props = {}): Node => ({ type: 'Text', props: { text, ...props } })
+const muted = (value: string) => text(value, { color: 'muted' })
+const badge = (text: string, variant: Color = 'default'): Node => ({ type: 'Badge', props: { text, variant } })
+const card = (title: string, children: Node[]): Node => ({ type: 'Card', props: { title }, children: [column(children, { gap: 12 })] })
+const codeBlock = (code: string, language: string): Node => ({ type: 'CodeBlock', props: { code, language } })
+
+// A long line makes the whole panel wider than the window, and the DevTools cut that off
+const LINE = 72
+const errorBlock = (error: string) => codeBlock(error.replace(new RegExp(`.{1,${LINE}}(?:\\s|$)|.{${LINE}}`, 'g'), '$&\n').trim(), 'text')
+
+/** The same command in several lines, ready to copy into a shell */
+function commandBlock(command: string): Node {
+  const lines = command.length <= LINE
+    ? command
+    : command
+        .replaceAll(' --', ' \\\n  --')
+        .replace(/[\w.,]{70,}/g, list => list.replace(/[\w.,]{1,70},\b/g, '$&\\\n'))
+  return codeBlock(lines, 'bash')
+}
+
+/** Fixed width, so the cells of all rows are below each other */
+const cell = (width: number, child: Node): Node => ({ type: 'Stack', props: { flex: `0 0 ${width}px`, align: 'start' }, children: [child] })
+const wideCell = (children: Node[]): Node => ({ type: 'Stack', props: { flex: '1 1 0', gap: 2 }, children })
+const header = (widths: (number | undefined)[], titles: string[]) => row(titles.map((title, index) => {
+  const label = text(title, { variant: 'caption' })
+  return widths[index] ? cell(widths[index], label) : wideCell([label])
+}), { gap: 12, wrap: false })
+
+/** Long ids keep their start and end, those are the parts people compare */
+export function shorten(value: string, max: number): string {
+  if (value.length <= max) return value
+  const end = Math.floor((max - 1) / 3)
+  return `${value.slice(0, max - 1 - end)}…${value.slice(-end)}`
+}
+
+const time = (at: number) => new Date(at).toLocaleTimeString('en-GB')
+const milliseconds = (value: number) => value < 1000 ? `${Math.round(value)} ms` : `${(value / 1000).toFixed(1)} s`
+
+const OUTCOMES: Record<StripeWebhookOutcome, Color> = {
+  handled: 'success',
+  unhandled: 'default',
+  duplicate: 'default',
+  skipped: 'default',
+  invalid: 'danger',
+  busy: 'warning',
+  retry: 'warning',
+  failed: 'danger',
+}
+
+const MODES: Record<string, [label: string, color: Color]> = {
+  test: ['Test mode', 'success'],
+  live: ['Live mode', 'danger'],
+  none: ['No secret key', 'danger'],
+  unknown: ['Unknown key', 'warning'],
+  starting: ['Waiting for the server', 'default'],
+}
+
+/** The parts of a message of this module before and after its fix */
+function splitMessage(code: StripeErrorCode, message: string): [problem: string, rest: string] {
+  const [before, after = ''] = message.split(` Fix: ${ERRORS[code].fix}.`)
+  return [before!.replace(/^\[@shooteger\/nuxt-stripe\] \w+: /, ''), after]
+}
+
+function overviewTab({ overview, listen }: PanelData): Node {
+  const { warnings, versions, webhookSecrets, routes, readOnly } = overview
+  const secrets = Object.entries(webhookSecrets)
+
+  return column([
+    row([text('Stripe', { variant: 'heading' }), badge(...MODES[overview.mode]!)]),
+    ...readOnly && overview.mode !== 'starting' ? [muted(`Read only: webhooks cannot be sent again, because ${readOnly}.`)] : [],
+
+    warnings.length
+      ? card(`Problems (${warnings.length})`, warnings.map(({ code, message }) => {
+          const [problem, snippet] = splitMessage(code, message)
+          return column([
+            row([badge(code, 'warning'), text(problem)]),
+            muted(`How to fix it: ${ERRORS[code].fix}.`),
+            ...snippet?.trim() ? [codeBlock(snippet.trim(), 'json')] : [],
+          ], { gap: 4 })
+        }))
+      : text('No problems found in the setup.', { color: 'success' }),
+
+    card('Keys and versions', [{ type: 'KeyValueTable', props: { data: {
+      'Secret key': overview.maskedKeys.secret ?? 'not set',
+      'Publishable key': overview.maskedKeys.publishable ?? 'not set',
+      'Stripe API version': overview.apiVersion ?? 'unknown',
+      ...Object.fromEntries(Object.entries(versions).map(([name, version]) => [name, version ?? 'not installed'])),
+    } } }]),
+
+    card('Webhook secrets', [
+      row(secrets.map(([name, value]) => badge(`${name}: ${value}`, value === 'set' ? 'success' : 'default'))),
+      muted(secrets.some(([, value]) => value === 'set')
+        ? 'A secret proves that an event really comes from Stripe.'
+        : 'Stripe signs every event with a secret. The command stripe listen prints the one for this computer, put it in your .env as NUXT_STRIPE_WEBHOOK_SECRETS_PLATFORM.'),
+    ]),
+
+    card('Webhook routes', routes.length
+      ? routes.map(({ route, method, file }) => column([
+          row([badge(method?.toUpperCase() ?? 'ANY'), text(route, { variant: 'code' }), muted(file)]),
+          commandBlock(listen[route] ?? ''),
+        ]))
+      : [noRoutes()]),
+  ], { gap: 16 })
+}
+
+const noRoutes = () => column([
+  text('This app has no webhook route yet. Stripe uses it to tell you about payments. Create the file server/api/stripe/webhook.post.ts:'),
+  codeBlock(`import { defineStripeWebhook } from '#stripe/server'
+
+export default defineStripeWebhook({
+  on: {
+    'checkout.session.completed': async (event) => {
+      console.log('Paid:', event.data.object.id)
+    },
+  },
+})`, 'ts'),
+])
+
+const rowsNote = (total: number) => total > MAX_ROWS ? [muted(`Showing the newest ${MAX_ROWS} of ${total}.`)] : []
+
+function webhooksTab({ webhooks, overview, listen, canReplay }: PanelData): Node {
+  if (!webhooks.length) {
+    const commands = overview.routes.map(({ route }) => commandBlock(listen[route] ?? ''))
+    return column([
+      text('No webhooks yet', { variant: 'subheading' }),
+      ...commands.length
+        ? [
+            text(commands.length > 1 ? 'Run these commands, each in its own terminal. They send the events of your Stripe test account to this app:' : 'Run this command in a second terminal. It sends the events of your Stripe test account to this app:'),
+            ...commands,
+            muted('Then make a test payment, and the event shows up here with the result of your handler.'),
+          ]
+        : [noRoutes()],
+    ])
+  }
+
+  const widths = [64, undefined, 124, 72, 76]
+  return column([
+    ...rowsNote(webhooks.length),
+    header(widths, ['Time', 'Event', 'Result', 'Duration', '']),
+    ...webhooks.slice(0, MAX_ROWS).flatMap((entry) => {
+      const details = [
+        entry.id && shorten(entry.id, 32),
+        entry.account && `account ${shorten(entry.account, 28)}`,
+        entry.source && `secret ${shorten(entry.source, 20)}`,
+        entry.replay && 'sent again from here',
+      ].filter(Boolean).join(' · ')
+      const { code } = entry
+      // The error can be a message of this module, that would be the same text twice
+      const own = !!code && !!entry.error?.includes(ERRORS[code].cause)
+      return [
+        { type: 'Divider', props: {} },
+        row([
+          cell(widths[0]!, muted(time(entry.at))),
+          wideCell([
+            text(entry.type ? shorten(entry.type, 60) : `Refused request to ${shorten(entry.path, 40)}`, { weight: 'medium' }),
+            ...details ? [text(details, { variant: 'caption' })] : [],
+          ]),
+          cell(widths[2]!, badge(`${entry.status} ${entry.outcome}`, OUTCOMES[entry.outcome])),
+          cell(widths[3]!, muted(milliseconds(entry.duration))),
+          cell(widths[4]!, canReplay(entry)
+            ? { type: 'Button', props: { label: 'Replay' }, on: { press: { action: 'nuxt-stripe:replay', params: { key: entry.key } } } }
+            : text('')),
+        ], { gap: 12, wrap: false }),
+        ...code
+          ? [column([
+              row([badge(code, 'danger'), text(own ? splitMessage(code, entry.error!)[0] : `${ERRORS[code].cause}.`)]),
+              muted(`How to fix it: ${ERRORS[code].fix}.`),
+              ...entry.error && !own ? [errorBlock(entry.error)] : [],
+            ], { gap: 4, padding: 8 })]
+          : [],
+      ]
+    }),
+  ])
+}
+
+function requestsTab({ requests }: PanelData): Node {
+  if (!requests.length) {
+    return column([
+      text('No requests yet', { variant: 'subheading' }),
+      text('Every call that your server makes with useServerStripe(event) shows up here.'),
+    ])
+  }
+
+  const warnings = requestWarnings(requests)
+  const found = new Set([...warnings.values()].flat())
+  const widths = [64, undefined, 56, 72]
+  return column([
+    ...found.has('missing account') ? [row([badge('missing account', 'warning'), text('The same request also ran for a connected account. Check if this one should have used it, too.')])] : [],
+    ...found.has('duplicate') ? [row([badge('duplicate', 'warning'), text('The same request ran twice within a second. Often one call is enough.')])] : [],
+    ...rowsNote(requests.length),
+    header(widths, ['Time', 'Request', 'Status', 'Duration']),
+    ...requests.slice(0, MAX_ROWS).flatMap((entry) => {
+      const details = [
+        entry.stripeAccount ? `account ${shorten(entry.stripeAccount, 28)}` : 'platform account',
+        entry.requestId && shorten(entry.requestId, 32),
+      ].filter(Boolean).join(' · ')
+      const failed = entry.status === 0 || entry.status >= 400
+      return [
+        { type: 'Divider', props: {} },
+        row([
+          cell(widths[0]!, muted(time(entry.at))),
+          wideCell([
+            row([
+              text(`${entry.method} ${shorten(entry.path, 64)}`, { weight: 'medium' }),
+              ...(warnings.get(entry.key) ?? []).map(warning => badge(warning, 'warning')),
+            ]),
+            text(details, { variant: 'caption' }),
+          ]),
+          cell(widths[2]!, badge(entry.status ? String(entry.status) : 'none', failed ? 'danger' : 'success')),
+          cell(widths[3]!, muted(milliseconds(entry.elapsed))),
+        ], { gap: 12, wrap: false }),
+      ]
+    }),
+  ])
+}
+
+// https://docs.stripe.com/testing
+const TEST_CARDS = [
+  ['Payment succeeds', '4242 4242 4242 4242'],
+  ['Customer has to confirm with 3D Secure', '4000 0000 0000 3220'],
+  ['Card is declined', '4000 0000 0000 0002'],
+  ['Declined: not enough money', '4000 0000 0000 9995'],
+  ['Declined: card has expired', '4000 0000 0000 0069'],
+  ['Declined: wrong CVC', '4000 0000 0000 0127'],
+  ['Card can be saved, but later payments fail', '4000 0000 0000 0341'],
+  ['Payment succeeds, then the customer disputes it', '4061 2199 4639 3810'],
+]
+
+const testCardsTab = (): Node => column([
+  text('Use these numbers in your own checkout, with any date in the future and any CVC. They only work with test keys.'),
+  { type: 'DataTable', props: {
+    columns: [{ key: 'scenario', label: 'What happens' }, { key: 'number', label: 'Card number' }],
+    rows: TEST_CARDS.map(([scenario, number]) => ({ scenario, number })),
+  } },
+  { type: 'Link', props: { href: 'https://docs.stripe.com/testing', label: 'All test cards in the Stripe docs', external: true } },
+])
+
+export function buildPanel(data: PanelData): PanelSpec {
+  const failed = data.webhooks.filter(({ outcome }) => OUTCOMES[outcome] === 'danger').length
+  const problems = data.overview.warnings.length
+  const root: Node = {
+    type: 'Tabs',
+    props: {
+      tabs: [
+        { value: 'overview', label: 'Overview', ...problems ? { badge: String(problems), badgeVariant: 'warning' } : {} },
+        { value: 'webhooks', label: 'Webhooks', ...failed ? { badge: `${failed} failed`, badgeVariant: 'danger' } : {} },
+        { value: 'requests', label: 'Requests' },
+        { value: 'cards', label: 'Test cards' },
+      ],
+    },
+    children: [overviewTab(data), webhooksTab(data), requestsTab(data), testCardsTab()].map(tab => column([tab], { padding: 8 })),
+  }
+
+  // The DevTools want a flat map
+  const elements: PanelSpec['elements'] = {}
+  function add({ children = [], ...node }: Node, id: string): string {
+    elements[id] = { ...node, children: children.map((child, index) => add(child, `${id}.${index}`)) }
+    return id
+  }
+  return { root: add(root, 'panel'), elements }
+}

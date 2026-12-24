@@ -1,13 +1,186 @@
+import { randomUUID } from 'node:crypto'
+import { createRequire } from 'node:module'
+import type { Server } from 'node:net'
+import { relative } from 'node:path'
+import { BroadcastChannel } from 'node:worker_threads'
 import type { useLogger } from '@nuxt/kit'
 import type { Nuxt } from '@nuxt/schema'
-import type { StripeWarning } from '../runtime/errors'
+import { version } from '../../package.json'
+import { formatStripeMessage } from '../runtime/errors'
+import type { StripeErrorCode, StripeWarning } from '../runtime/errors'
+import type { StripeDevtoolsMessage } from '../runtime/server/devtools'
+import { isWrongSecretKey, modeMismatch } from '../runtime/utils/keys'
+import { findWebhookRoutes } from '../webhook-routes'
+import type { StripeWebhookRoute } from '../webhook-routes'
+import { createActions, readOnlyReason, replayRoute, routePath } from './actions'
+import type { Setup } from './actions'
+import { registerAgentTools } from './agent'
+import type { AgentHost, Overview } from './agent'
+import { listenCommand } from './listen'
+import { createState } from './state'
+import { buildPanel } from './view'
+import type { PanelSpec } from './view'
+
+/** The parts of the DevTools 4 context that are used here */
+interface DevtoolsContext {
+  createJsonRenderer(spec: PanelSpec): { view: unknown, updateSpec(spec: PanelSpec): void }
+  docks: { register(entry: Record<string, unknown>): unknown }
+  rpc: { register(fn: { name: string, type: 'action', handler: (input: { key?: unknown }) => unknown }): void }
+  agent: AgentHost
+  viteConfig: { server: { allowedHosts?: true | string[] }, devtools?: { config?: { clientAuth?: boolean } } }
+}
+
+// An image, not the name of an icon set: those are loaded from the internet
+const ICON = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#7a73ff" stroke-width="2"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 10h19M6.5 15h4"/></svg>')}`
+
+function installedVersion(id: string, rootDir: string): string | undefined {
+  try {
+    return createRequire(`${rootDir}/`)(`${id}/package.json`).version
+  }
+  catch {
+    return undefined
+  }
+}
 
 /**
  * Adds the DevTools panel, the MCP tools and the checks in the terminal. Called at the end of the
  * module setup, only in development. `warnings` still grows until `modules:done`.
  */
-export function setupDevtools(
-  _nuxt: Nuxt,
-  _warnings: readonly StripeWarning[],
-  _logger: ReturnType<typeof useLogger>,
-): void {}
+export function setupDevtools(nuxt: Nuxt, warnings: readonly StripeWarning[], logger: ReturnType<typeof useLogger>): void {
+  // Read by the Nitro plugin, which runs in a worker with a copy of the environment
+  const name = `nuxt-stripe:${randomUUID()}`
+  process.env.__NUXT_STRIPE_DEVTOOLS__ = name
+  const channel = new BroadcastChannel(name)
+  channel.unref()
+  nuxt.hook('close', () => channel.close())
+
+  let context: DevtoolsContext | undefined
+  let server: Server | undefined
+  let routes: StripeWebhookRoute[] = []
+  let refresh = () => {}
+
+  const state = createState(() => refresh())
+
+  const actions = createActions({ state, setup, send: message => channel.postMessage(message) })
+
+  channel.onmessage = (event) => {
+    const message = (event as { data: StripeDevtoolsMessage }).data
+    state.add(message)
+    actions.onMessage(message)
+  }
+
+  function setup(): Setup {
+    const address = server?.address()
+    const devtools = nuxt.options.devtools as { disableAuthorization?: boolean } | undefined
+    const hosts = [nuxt.options.devServer.allowedHosts, nuxt.options.vite.server?.allowedHosts, context?.viteConfig.server.allowedHosts]
+    return {
+      address: address && typeof address === 'object' ? address : undefined,
+      https: !!nuxt.options.devServer.https,
+      baseURL: nuxt.options.app.baseURL,
+      authorization: !devtools?.disableAuthorization
+        && context?.viteConfig.devtools?.config?.clientAuth !== false
+        && process.env.VITE_DEVTOOLS_DISABLE_CLIENT_AUTH !== 'true',
+      allowedHosts: hosts.includes(true) ? true : hosts.flatMap(host => Array.isArray(host) ? host : []),
+      routes,
+    }
+  }
+
+  const versions = {
+    '@shooteger/nuxt-stripe': version,
+    'nuxt': nuxt._version,
+    '@stripe/stripe-js': installedVersion('@stripe/stripe-js', nuxt.options.rootDir),
+  }
+
+  function overview(): Overview {
+    const report = state.server
+    const { secret, publishable } = report?.maskedKeys ?? {}
+    const found: StripeWarning[] = [...warnings]
+    const add = (code: StripeErrorCode, details?: Record<string, string>) => found.push({ code, message: formatStripeMessage(code, details) })
+    if (report?.mode === 'none') add('NUXT_STRIPE_E001')
+    if (isWrongSecretKey(secret)) add('NUXT_STRIPE_E002')
+    const mismatch = modeMismatch(secret, publishable)
+    if (mismatch && !warnings.some(({ code }) => code === 'NUXT_STRIPE_B003')) add('NUXT_STRIPE_E007', mismatch)
+
+    const { webhookSecrets = {} } = (nuxt.options.runtimeConfig.stripe ?? {}) as { webhookSecrets?: Record<string, string> }
+    return {
+      mode: report?.mode ?? 'starting',
+      maskedKeys: { secret, publishable },
+      versions: { ...versions, stripe: report?.stripeVersion },
+      apiVersion: report?.apiVersion,
+      webhookSecrets: Object.fromEntries(Object.keys(webhookSecrets).map(name => [name, report?.secretNames.includes(name) ? 'set' : 'missing'])),
+      routes: routes.map(route => ({ ...route, file: relative(nuxt.options.rootDir, route.file) })),
+      warnings: found,
+      readOnly: readOnlyReason(state, setup()),
+    }
+  }
+
+  const commands = () => Object.fromEntries(routes.map((route) => {
+    const { address, https } = setup()
+    const origin = `${https ? 'https' : 'http'}://localhost:${address?.port ?? nuxt.options.devServer.port}`
+    return [route.route, listenCommand(route.file, origin + routePath(nuxt.options.app, route.route))]
+  }))
+
+  nuxt.hook('modules:done', async () => {
+    routes = await findWebhookRoutes(nuxt)
+  })
+  nuxt.hook('builder:watch', async (_event, path) => {
+    if (!/\.[cm]?[jt]s$/.test(path)) return
+    routes = await findWebhookRoutes(nuxt)
+    refresh()
+  })
+
+  nuxt.hook('listen', (listening) => {
+    server = listening
+    const lines = Object.values(commands())
+    if (lines.length) logger.info(['To receive the events of your Stripe test account here, run:', ...lines].join('\n  '))
+    refresh()
+  })
+
+  nuxt.hook('devtools:ready' as never, ((ctx: DevtoolsContext) => {
+    context = ctx
+    const spec = () => {
+      const current = setup()
+      const data = overview()
+      return buildPanel({
+        overview: data,
+        listen: commands(),
+        webhooks: state.webhooks,
+        requests: state.requests,
+        canReplay: entry => !data.readOnly && state.body(entry.key) !== undefined && !!replayRoute(current, entry),
+      })
+    }
+
+    const updateTools = registerAgentTools(ctx.agent, state, actions, overview)
+    ctx.rpc.register({ name: 'nuxt-stripe:replay', type: 'action', handler: async (input) => {
+      await actions.replay(input?.key)
+    } })
+    const panel = ctx.createJsonRenderer(spec())
+    ctx.docks.register({
+      id: 'nuxt-stripe',
+      title: 'Stripe',
+      icon: ICON,
+      groupId: 'nuxt',
+      category: 'modules',
+      type: 'json-render',
+      view: panel.view,
+    })
+
+    let timer: NodeJS.Timeout | undefined
+    let printed: string | undefined
+    refresh = () => {
+      timer ??= setTimeout(() => {
+        timer = undefined
+        panel.updateSpec(spec())
+        updateTools()
+
+        const { readOnly } = overview()
+        if (state.server && server && readOnly && readOnly !== printed) {
+          printed = readOnly
+          logger.info(`The DevTools can only read Stripe events here and not send any, because ${readOnly}.`)
+        }
+      }, 200)
+      timer.unref()
+    }
+    refresh()
+  }) as never)
+}
