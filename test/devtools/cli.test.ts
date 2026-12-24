@@ -1,4 +1,5 @@
-import { relative } from 'node:path'
+import { mkdirSync } from 'node:fs'
+import { delimiter, join, relative } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createCli, findCli } from '../../src/devtools/cli'
 import { installFakeCli, isRunning } from '../utils/stripeCli'
@@ -21,13 +22,13 @@ afterEach(() => {
   fake.remove()
 })
 
-function create({ mode = 'ok', key = KEY, allowed = true }: { mode?: FakeCliMode, key?: string | Promise<string>, allowed?: boolean } = {}) {
+function create({ mode = 'ok', key = KEY, isAllowed = () => true }: { mode?: FakeCliMode, key?: string | Promise<string>, isAllowed?: () => boolean } = {}) {
   fake.setMode(mode)
   const sent: string[][] = []
   const routes: Record<string, string[]> = { '/api/webhook': ARGS, '/api/other': ARGS }
   const cli = createCli({
     assertAllowed: () => {
-      if (!allowed) throw new Error('Not possible, because of a test.')
+      if (!isAllowed()) throw new Error('Not possible, because of a test.')
     },
     key: async () => key,
     routes: () => routes,
@@ -103,7 +104,9 @@ describe('stripe listen', () => {
     for (const route of ['/api/admin', '--live', 'constructor', ['/api/webhook'], undefined]) {
       await expect(cli.start(route)).rejects.toThrow('not a webhook route')
     }
-    await expect(create({ allowed: false }).cli.start('/api/webhook')).rejects.toThrow('Not possible')
+    const readOnly = create({ isAllowed: () => false }).cli
+    await expect(readOnly.start('/api/webhook')).rejects.toThrow('Not possible')
+    await expect(readOnly.trigger({ type: 'invoice.paid' })).rejects.toThrow('Not possible')
     expect(fake.calls()).toEqual([])
   })
 
@@ -122,9 +125,27 @@ describe('stripe listen', () => {
     expect(fake.calls()).toHaveLength(1)
   })
 
+  it.each(['the panel gets read only', 'Nuxt ends'])('starts nothing when %s while it waits for the key', async (what) => {
+    let answer!: (key: string) => void
+    let isAllowed = true
+    const { cli } = create({ key: new Promise(resolve => answer = resolve), isAllowed: () => isAllowed })
+    const trigger = cli.trigger({ type: 'invoice.paid' })
+    if (what === 'Nuxt ends') cli.stopAll()
+    else isAllowed = false
+    answer(KEY)
+    await trigger
+    // A process needs some time until it is in the list of calls
+    isAllowed = true
+    await cli.trigger({ type: 'invoice.paid', account: 'acct_1' })
+
+    expect(fake.calls().map(({ args }) => args.at(-1))).toEqual(['acct_1'])
+  })
+
   it('finds the program only in absolute folders of PATH', async () => {
     const { cli, status } = create()
-    expect(findCli()).toMatch(/nuxt-stripe-cli-.*stripe$/)
+    mkdirSync(join(fake.path, 'other/stripe'), { recursive: true })
+    vi.stubEnv('PATH', [join(fake.path, 'other'), fake.path].join(delimiter))
+    expect(findCli()).toBe(join(fake.path, 'stripe'))
     vi.stubEnv('PATH', `.:bin::${relative(process.cwd(), fake.path)}`)
     expect(findCli()).toBeUndefined()
 
@@ -155,6 +176,13 @@ describe('stripe listen', () => {
     expect(sent.at(-1)).toEqual([])
     expect(reason).toContain('connection lost, secret was whsec_***')
     expect(reason).not.toMatch(/[a-f0-9]{20}/)
+  })
+
+  it('does not show the end of a secret when its start is cut off', async () => {
+    const { cli, status } = create({ mode: 'long' })
+    await cli.start('/api/webhook')
+
+    expect(await status('failed')).toBe('The Stripe CLI stopped with exit code 1.')
   })
 
   it('reads a very long output to its end', async () => {
@@ -233,6 +261,8 @@ describe('stripe listen', () => {
     await cli.start('/api/webhook')
     await status('listening')
     cli.stopAll()
+    // At once, not only when the process has ended
+    expect(cli.secrets()).toEqual([])
 
     await vi.waitFor(() => expect(isRunning(fake.calls()[0]!.pid)).toBe(false), { timeout: 5000 })
   })
@@ -307,6 +337,18 @@ describe('stripe trigger', () => {
       await status('listening')
       expect([await forwards(), await forwards('acct_1')], args.join(' ')).toEqual([platform, connect])
     }
+  })
+
+  it('stops a process that does not end', async () => {
+    const { cli } = create({ mode: 'silent' })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const trigger = cli.trigger({ type: 'invoice.paid' })
+    await vi.waitFor(() => expect(fake.calls()).toHaveLength(1))
+    vi.advanceTimersByTime(60_000)
+    await trigger
+
+    expect(cli.lastTrigger).toMatchObject({ status: 'failed', reason: expect.stringContaining('did not finish within 60 seconds') })
+    expect(isRunning(fake.calls()[0]!.pid)).toBe(false)
   })
 
   it('reports why it failed', async () => {

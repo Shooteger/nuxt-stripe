@@ -93,6 +93,15 @@ describe('when events can only be read', () => {
     expect(received).toEqual([])
   })
 
+  it('checks again after the server has answered, before the key goes to the Stripe CLI', async () => {
+    const { actions, setup, signed } = start()
+    const request = actions.request({ kind: 'key' })
+    actions.onMessage({ v: 1, kind: 'answer', id: (signed[0] as { id: string }).id, key: 'sk_test_1' })
+    setup.allowedHosts = true
+
+    await expect(request).rejects.toThrow('Not possible, because')
+  })
+
   it('takes the trigger tool away from agents and gives it back', () => {
     const tools = new Set<string>()
     const host: AgentHost = { registerTool: ({ id }) => {

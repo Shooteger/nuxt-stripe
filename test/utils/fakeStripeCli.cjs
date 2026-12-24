@@ -41,7 +41,11 @@ if (mode === 'refused') fail(`time="…" level=fatal msg="Authorization failed, 
 const secret = `whsec_${createHmac('sha256', 'cli').update(String(key)).digest('hex')}`
 const events = () => existsSync(file('events')) ? readFileSync(file('events'), 'utf8').trim().split('\n').map(line => JSON.parse(line)) : []
 
-if (command === 'trigger') {
+if (mode === 'silent') {
+  console.error('Something that nobody expects')
+  setInterval(() => {}, 1000)
+}
+else if (command === 'trigger') {
   appendFileSync(file('events'), `${JSON.stringify({
     id: `evt_${randomUUID().replaceAll('-', '')}`,
     object: 'event',
@@ -53,12 +57,10 @@ if (command === 'trigger') {
   })}\n`)
   console.log('Trigger succeeded! Check dashboard for event details.')
 }
-else if (mode === 'silent') {
-  console.error('Something that nobody expects')
-  setInterval(() => {}, 1000)
-}
 else {
   if (!options['--events'] && !options['--all-snapshot'] && !options['--all-thin']) fail('choose the events to forward')
+  // The end of the secret is within the last 4000 characters, its start is not
+  if (mode === 'long') fail(`error: ${secret} ${'x'.repeat(3960)}`)
   if (mode === 'stubborn') process.on('SIGTERM', () => {})
   if (mode === 'noisy') process.stderr.write('x'.repeat(100_000))
 
