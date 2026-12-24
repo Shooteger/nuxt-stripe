@@ -1,5 +1,8 @@
+import { fileURLToPath } from 'node:url'
+
 // One app, built once per render mode by test/e2e/setup.ts, which sets the E2E_* variables
 const mode = process.env.E2E_MODE
+const dist = process.env.E2E_DIST ?? fileURLToPath(new URL('../../../dist', import.meta.url))
 
 const views = {
   StripePage: ['/', '/about', '/prerendered', '/swr', '/isr', '/cached', '/client-only', '/early'],
@@ -10,10 +13,13 @@ const views = {
   MountedPage: ['/mounted'],
   AccountsPage: ['/accounts'],
   CheckoutPage: ['/checkout', '/checkout-prerendered', '/checkout-client-only', '/checkout-kept'],
+  // The return page of /pay-x is /paid-x
+  PayPage: ['/pay', '/pay-prerendered', '/pay-swr', '/pay-isr', '/pay-client-only', '/pay-moved', '/pay-kept'],
+  PaidPage: ['/paid', '/paid-prerendered', '/paid-swr', '/paid-isr', '/paid-client-only'],
 }
 
 export default defineNuxtConfig({
-  modules: [process.env.E2E_MODULE ?? '../../../dist/module.mjs'],
+  modules: [`${dist}/module.mjs`],
 
   ssr: mode !== 'spa',
 
@@ -22,6 +28,8 @@ export default defineNuxtConfig({
   runtimeConfig: {
     public: { mode },
   },
+
+  alias: { '#test-utils': `${dist}/test-utils/index.mjs` },
 
   buildDir: process.env.E2E_DIR && `${process.env.E2E_DIR}/nuxt`,
 
@@ -34,6 +42,15 @@ export default defineNuxtConfig({
         '/client-only': { ssr: false },
         '/checkout-prerendered': { prerender: true },
         '/checkout-client-only': { ssr: false },
+        '/pay-prerendered': { prerender: true },
+        '/paid-prerendered': { prerender: true },
+        '/pay-swr': { swr: 60 },
+        '/paid-swr': { swr: 60 },
+        '/pay-isr': { isr: 60 },
+        '/paid-isr': { isr: 60 },
+        '/pay-client-only': { ssr: false },
+        '/paid-client-only': { ssr: false },
+        '/paid-moved': { redirect: '/paid' },
         '/old': { redirect: '/about' },
       }
     : {},
@@ -60,7 +77,7 @@ export default defineNuxtConfig({
   hooks: {
     'pages:extend'(pages) {
       for (const [view, paths] of Object.entries(views)) {
-        for (const path of paths) pages.push({ name: path, path, file: `~/views/${view}.vue`, meta: { keepalive: path === '/checkout-kept' } })
+        for (const path of paths) pages.push({ name: path, path, file: `~/views/${view}.vue`, meta: { keepalive: path.endsWith('-kept') } })
       }
     },
   },
@@ -68,6 +85,7 @@ export default defineNuxtConfig({
   stripe: {
     server: {
       secretKey: 'sk_test_fakeBuild',
+      webhookSecrets: { connect: 'whsec_fakeConnect' },
       // Port 1 answers nobody: without NUXT_STRIPE_OPTIONS_PORT a request fails, it never leaves the machine
       options: { host: '127.0.0.1', port: 1, protocol: 'http', maxNetworkRetries: 0 },
     },

@@ -117,7 +117,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
     await use(stripeJs)
   }, { auto: true }],
 
-  // Watches every page: no request leaves the machine, nothing unexpected is logged (this includes
+  // Watches every tab: no request leaves the machine, nothing unexpected is logged (this includes
   // hydration mismatches), and no answer of the app contains the secret key
   page: async ({ page, expectedConsole, cleanup: _ }, use) => {
     const problems: string[] = []
@@ -128,19 +128,24 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
       problems.push(`request to ${route.request().url()}`)
       return route.abort()
     })
-    page.on('pageerror', error => problems.push(`uncaught ${error.stack}`))
-    page.on('console', (message: ConsoleMessage) => {
-      if (!['error', 'warning'].includes(message.type())) return
-      if (!expectedConsole?.test(message.text())) problems.push(`${message.type()}: ${message.text()}`)
-    })
-    page.on('requestfinished', (request) => {
-      if (new URL(request.url()).hostname !== '127.0.0.1') return
-      // The browser has no body for a redirect, and drops the others on a page load
-      const body = request.response().then(response => response?.text()).catch(() => undefined)
-      answers.push(body.then((text) => {
-        if (text?.includes(SECRET)) problems.push(`the secret key is in ${request.url()}`)
-      }))
-    })
+    const watch = (page: Page) => {
+      page.on('pageerror', error => problems.push(`uncaught ${error.stack}`))
+      page.on('console', (message: ConsoleMessage) => {
+        if (!['error', 'warning'].includes(message.type())) return
+        if (!expectedConsole?.test(message.text())) problems.push(`${message.type()}: ${message.text()}`)
+      })
+      page.on('requestfinished', (request) => {
+        if (new URL(request.url()).hostname !== '127.0.0.1') return
+        // The browser has no body for a redirect, and drops the others on a page load
+        const body = request.response().then(response => response?.text()).catch(() => undefined)
+        answers.push(body.then((text) => {
+          if (text?.includes(SECRET)) problems.push(`the secret key is in ${request.url()}`)
+        }))
+      })
+    }
+    watch(page)
+    // A second tab
+    page.context().on('page', watch)
 
     await use(page)
 
