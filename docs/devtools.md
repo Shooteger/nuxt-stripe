@@ -1,6 +1,6 @@
 # DevTools
 
-While you develop, the module helps in three places. Nothing of it is part of a production build.
+While you develop, the module helps in three places. The panel, its tools and the Stripe CLI code are not part of a production build.
 
 ## Terminal
 
