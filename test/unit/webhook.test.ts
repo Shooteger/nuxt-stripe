@@ -261,7 +261,7 @@ describe.each(variants)('defineStripeWebhook ($variant)', ({ send, sendChunks, r
     })
 
     // `docker --env-file` keeps quotes, a template prints `undefined`, and people copy the example of the docs
-    it.each(['\'\'', '""', 'undefined', '0', 'changeme', '\u200B', 'whsec_', '\'whsec_\'', 'whsec_...'])('never accepts the placeholder %s as a secret', async (placeholder) => {
+    it.each(['\'\'', '""', 'undefined', '0', 'changeme', '\u200B', 'whsec_', '\'whsec_\'', 'whsec_...', 'whsec_xxx', 'whsec_your_webhook_secret', 'whsec_changeme', 'whsec_REPLACE_ME'])('never accepts the placeholder %s as a secret', async (placeholder) => {
       setConfig({ webhookSecrets: { platform: PLATFORM, connect: placeholder } })
       const handler = vi.fn()
       const forged = (secrets?: string[]) => deliver({ secrets, on: { [TYPE]: handler } }, snapshotEvent({ account: 'acct_victim' }), { secret: placeholder })

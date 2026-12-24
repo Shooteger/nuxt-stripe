@@ -11,7 +11,7 @@ const SETUP_AND_SERVER = {
     fix: 'Move it to `stripe.server` or NUXT_STRIPE_SECRET_KEY and roll the key. Only the publishable key (pk_) belongs in `stripe.client`',
   },
   NUXT_STRIPE_B002: {
-    cause: '`stripe.server.secretKey` is a publishable key (pk_) or a webhook secret (whsec_), or has quotes around it',
+    cause: '`stripe.server.secretKey` is a publishable key (pk_) or a webhook secret (whsec_), or has quotes or other text around it',
     fix: 'Use your secret key (sk_) or a restricted key (rk_), or leave it out and set NUXT_STRIPE_SECRET_KEY',
   },
   NUXT_STRIPE_B003: {
@@ -52,8 +52,8 @@ const SETUP_AND_SERVER = {
     fix: 'Set NUXT_STRIPE_SECRET_KEY',
   },
   NUXT_STRIPE_E002: {
-    cause: 'The configured secret key is a publishable key (pk_) or a webhook secret (whsec_), or has quotes around it',
-    fix: 'Set NUXT_STRIPE_SECRET_KEY to your secret key (sk_) or a restricted key (rk_), without quotes',
+    cause: 'The configured secret key is a publishable key (pk_) or a webhook secret (whsec_), or has quotes or other text around it',
+    fix: 'Set NUXT_STRIPE_SECRET_KEY to your secret key (sk_) or a restricted key (rk_), without anything around it',
   },
   NUXT_STRIPE_E003: {
     cause: '`useServerStripe` was called without the event of the current request',

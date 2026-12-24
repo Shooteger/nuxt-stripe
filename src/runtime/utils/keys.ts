@@ -3,22 +3,25 @@
 const MODE = /^(?:pk|sk|rk)_(?:org_)?(test|live)_/
 
 // Keys that can never authenticate a server request: publishable keys, webhook signing secrets, and
-// every key with quotes around it (`docker run --env-file` keeps them)
-const NOT_AN_API_KEY = /^(?:pk_|whsec_|["'])/
+// every key with quotes around it (`docker run --env-file` keeps them) or other text in front
+const NOT_AN_API_KEY = /^(?:pk_|whsec_|["']|.*[^a-z0-9](?:sk|rk)_(?:org_)?(?:test|live)_)/is
+
+// Copied from an example. Real secrets have no words in them
+const PLACEHOLDER = /^whsec_(?:x+$|your[_-]|change[_-]?me|replace|placeholder)/i
 
 export function keyMode(value: unknown): 'test' | 'live' | undefined {
   if (typeof value !== 'string') return undefined
   return MODE.exec(value.trim())?.[1] as 'test' | 'live' | undefined
 }
 
-/** True for a pk_..., a whsec_... or a quoted key where a secret key is expected */
+/** True for a pk_..., a whsec_... or a key with other text around it where a secret key is expected */
 export function isWrongSecretKey(value: unknown): boolean {
   return typeof value === 'string' && NOT_AN_API_KEY.test(value.trim())
 }
 
-/** False for placeholders (`''`, `undefined`, `whsec_...`): anybody could sign an event with them */
+/** False for placeholders (`''`, `undefined`, `whsec_...`, `whsec_xxx`): anybody could sign an event with them */
 export function isWebhookSecret(value: unknown): value is string {
-  return typeof value === 'string' && /^whsec_[\w+/=-]+$/.test(value.trim())
+  return typeof value === 'string' && /^whsec_[\w+/=-]+$/.test(value.trim()) && !PLACEHOLDER.test(value.trim())
 }
 
 export function isAccountId(value: unknown): value is string {

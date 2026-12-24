@@ -45,7 +45,7 @@ For all kinds except `customer`, `message` is a general sentence in English. No 
 | Code | Cause | Fix |
 | --- | --- | --- |
 | `NUXT_STRIPE_B001` | A secret (sk_, rk_ or whsec_) is in the public config, which is sent to every visitor | Move it to `stripe.server` or NUXT_STRIPE_SECRET_KEY and roll the key. Only the publishable key (pk_) belongs in `stripe.client` |
-| `NUXT_STRIPE_B002` | `stripe.server.secretKey` is a publishable key (pk_) or a webhook secret (whsec_), or has quotes around it | Use your secret key (sk_) or a restricted key (rk_), or leave it out and set NUXT_STRIPE_SECRET_KEY |
+| `NUXT_STRIPE_B002` | `stripe.server.secretKey` is a publishable key (pk_) or a webhook secret (whsec_), or has quotes or other text around it | Use your secret key (sk_) or a restricted key (rk_), or leave it out and set NUXT_STRIPE_SECRET_KEY |
 | `NUXT_STRIPE_B003` | The secret key and the publishable key have different modes, so payments will fail | Use two test keys or two live keys |
 | `NUXT_STRIPE_B004` | `stripe.server.options` has values that cannot be passed through the runtime config, they are dropped | Create the client yourself with `new Stripe(key, options)` if you need them |
 | `NUXT_STRIPE_B005` | The option name `key` was removed | Rename it to `secretKey` (server, NUXT_STRIPE_SECRET_KEY) or `publishableKey` (client, NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY) |
@@ -55,7 +55,7 @@ For all kinds except `customer`, `message` is a general sentence in English. No 
 | `NUXT_STRIPE_B009` | A webhook route is blocked by nuxt-security or nuxt-csurf | Copy the snippet to your nuxt.config, or set `stripe.security: 'auto'` |
 | `NUXT_STRIPE_B010` | An installed Stripe package has a version that this module does not support | Install a supported major version |
 | `NUXT_STRIPE_E001` | No secret key is configured | Set NUXT_STRIPE_SECRET_KEY |
-| `NUXT_STRIPE_E002` | The configured secret key is a publishable key (pk_) or a webhook secret (whsec_), or has quotes around it | Set NUXT_STRIPE_SECRET_KEY to your secret key (sk_) or a restricted key (rk_), without quotes |
+| `NUXT_STRIPE_E002` | The configured secret key is a publishable key (pk_) or a webhook secret (whsec_), or has quotes or other text around it | Set NUXT_STRIPE_SECRET_KEY to your secret key (sk_) or a restricted key (rk_), without anything around it |
 | `NUXT_STRIPE_E003` | `useServerStripe` was called without the event of the current request | Pass the `event` of your event handler, or use `createServerStripe()` outside of a request |
 | `NUXT_STRIPE_E004` | `stripeAccount` was passed, but it is empty or not an account id (acct_) | Load the account id first. Leave the second argument out to use the platform account |
 | `NUXT_STRIPE_E005` | A request tried to use another account than the one of its client, nothing was sent | Create a client for that account with `useServerStripe(event, { stripeAccount })` |
