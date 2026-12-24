@@ -53,12 +53,13 @@ export function guardRuntimeConfig(config: unknown): void {
   const mismatch = describeModeMismatch(secretKey, publishableKey)
   if (mismatch) console.warn(`[@shooteger/nuxt-stripe] ${mismatch}`)
 
-  // Names used by v1 and @unlok-co/nuxt-stripe
-  for (const [legacy, current] of [
-    ['NUXT_STRIPE_KEY', 'NUXT_STRIPE_SECRET_KEY'],
-    ['NUXT_PUBLIC_STRIPE_KEY', 'NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY'],
+  // Names used by v1 and @unlok-co/nuxt-stripe. Only when the key is missing: otherwise the variable
+  // may belong to the app itself (`runtimeConfig.stripeKey`)
+  for (const [key, legacy, current] of [
+    [secretKey, 'NUXT_STRIPE_KEY', 'NUXT_STRIPE_SECRET_KEY'],
+    [publishableKey, 'NUXT_PUBLIC_STRIPE_KEY', 'NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY'],
   ] as const) {
-    if (env(legacy) && !env(current)) {
+    if (!key && env(legacy)) {
       console.warn(`[@shooteger/nuxt-stripe] ${legacy} is set, but it is no longer read. Rename it to ${current}.`)
     }
   }

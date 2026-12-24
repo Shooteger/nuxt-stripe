@@ -153,9 +153,11 @@ describe.each(Object.entries(variants))('publishable key guard (%s)', (_variant,
     expect(messages.join()).not.toMatch(/AAAA|BBBB/)
   })
 
-  it('stays quiet about an old variable when the new one is set too', async () => {
+  // It can belong to the app: NUXT_STRIPE_KEY also fills `runtimeConfig.stripeKey`
+  it('stays quiet about an old variable when the key is configured', async () => {
     vi.stubEnv('NUXT_STRIPE_KEY', 'sk_live_AAAA')
-    vi.stubEnv('NUXT_STRIPE_SECRET_KEY', 'sk_live_AAAA')
+    vi.stubEnv('NUXT_PUBLIC_STRIPE_KEY', 'pk_live_BBBB')
+    runtime.config = { stripe: { secretKey: 'sk_live_AAAA' }, public: { stripe: { publishableKey: 'pk_live_BBBB' } } }
     await startServer()
 
     expect(warn).not.toHaveBeenCalled()
