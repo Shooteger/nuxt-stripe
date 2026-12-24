@@ -2,15 +2,16 @@
 // organization keys. Anything else (a mocked key, a format Stripe adds later) has no known mode.
 const MODE = /^(?:pk|sk|rk)_(?:org_)?(test|live)_/
 
-// Keys that can never authenticate a server request: publishable keys and webhook signing secrets
-const NOT_AN_API_KEY = /^(?:pk|whsec)_/
+// Keys that can never authenticate a server request: publishable keys, webhook signing secrets, and
+// every key with quotes around it (`docker run --env-file` keeps them)
+const NOT_AN_API_KEY = /^(?:pk_|whsec_|["'])/
 
 export function keyMode(value: unknown): 'test' | 'live' | undefined {
   if (typeof value !== 'string') return undefined
   return MODE.exec(value.trim())?.[1] as 'test' | 'live' | undefined
 }
 
-/** True for a pk_... or whsec_... where a secret key is expected */
+/** True for a pk_..., a whsec_... or a quoted key where a secret key is expected */
 export function isWrongSecretKey(value: unknown): boolean {
   return typeof value === 'string' && NOT_AN_API_KEY.test(value.trim())
 }

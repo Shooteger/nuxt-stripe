@@ -124,7 +124,7 @@ describe.each([
       expect(() => useServerStripe(newEvent())).not.toThrowError(/sk_live_from_old_env/)
     })
 
-    it.each(['pk_test_wrong_slot', ' pk_live_wrong_slot', 'whsec_wrong_slot'])('rejects a key that is no secret key, without its value (%s)', (key) => {
+    it.each(['pk_test_wrong_slot', ' pk_live_wrong_slot', 'whsec_wrong_slot', '\'sk_live_wrong_slot\'', '"sk_live_wrong_slot"'])('rejects a key that is no secret key, without its value (%s)', (key) => {
       setConfig({ secretKey: key })
       expect(() => useServerStripe(newEvent())).toThrowError(/NUXT_STRIPE_E002/)
       expect(() => useServerStripe(newEvent())).not.toThrowError(/wrong_slot/)

@@ -321,6 +321,7 @@ describe('module setup', () => {
       ['module options', { stripe: { server: { secretKey: 'pk_test_LEAK' } } }],
       ['runtimeConfig', { runtimeConfig: { stripe: { secretKey: ' pk_live_LEAK' } } }],
       ['a webhook secret', { stripe: { server: { secretKey: 'whsec_LEAK' } } }],
+      ['quotes around it', { stripe: { server: { secretKey: '"sk_live_LEAK"' } } }],
     ])('refuses a key that is no secret key as secretKey (%s)', async (_label, overrides) => {
       const error = await load(overrides as unknown as NuxtConfig, bareDir).then(() => undefined, (e: Error) => e)
 

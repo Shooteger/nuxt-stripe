@@ -140,6 +140,14 @@ describe.each(Object.entries(variants))('publishable key guard (%s)', (_variant,
     expect(String(error.mock.calls[0]![0])).not.toContain('AAAA')
   })
 
+  // `docker run --env-file` keeps them. The mode of such a key is not known
+  it('logs that the secret key has quotes around it', async () => {
+    runtime.config = { stripe: { secretKey: '\'sk_live_AAAA\'' } }
+    await startServer()
+
+    expect(String(error.mock.calls[0]![0])).toMatch(/NUXT_STRIPE_E002.*quotes/)
+  })
+
   it('names the new variable for each old one that is still set', async () => {
     vi.stubEnv('NUXT_STRIPE_KEY', 'sk_live_AAAA')
     vi.stubEnv('NUXT_PUBLIC_STRIPE_KEY', 'pk_live_BBBB')
