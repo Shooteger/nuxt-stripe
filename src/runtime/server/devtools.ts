@@ -1,9 +1,14 @@
+import type { AsyncLocalStorage } from 'node:async_hooks'
 import type { BroadcastChannel } from 'node:worker_threads'
 import Stripe from 'stripe'
 import type { StripeErrorCode } from '../errors'
 import type { StripeRequestHook, StripeWebhookHook } from '../types'
 import { isWebhookSecret, isWrongSecretKey, keyMode } from '../utils/keys'
+import { redactSecrets } from '../utils/secretKey'
 import type { ServerAdapter } from './adapter'
+import { onboardingLink } from './connect'
+import { readAccounts } from './devtools-accounts'
+import type { StripeAccountApi, StripeAccountReport } from './devtools-accounts'
 
 /** Server to DevTools. Core code sends `request` and `webhook` through the function under SINK */
 export type StripeDevtoolsMessage =
@@ -21,13 +26,21 @@ export type StripeDevtoolsMessage =
     stripeVersion: string
     apiVersion: string
   }
-  | { v: 1, kind: 'request', at: number } & StripeRequestHook
+  // `devtools`: made for the panel, not by the app
+  | { v: 1, kind: 'request', at: number, devtools?: true } & StripeRequestHook
   | { v: 1, kind: 'webhook', at: number, path: string, replay: boolean, thin: boolean, code?: StripeErrorCode, error?: string, body?: string } & StripeWebhookHook
   // No headers = refused
   | { v: 1, kind: 'signed', id: string, headers?: Record<string, string> }
+  // Never shown or stored: `link` is secret
+  | { v: 1, kind: 'answer', id: string, error?: string, accounts?: StripeAccountReport[], link?: { url: string, expiresAt: number } }
+
+export type StripeDevtoolsSignRequest = { v: 1, kind: 'sign', id: string, body: string, source?: string }
 
 /** DevTools to server */
-export type StripeDevtoolsSignRequest = { v: 1, kind: 'sign', id: string, body: string, source?: string }
+export type StripeDevtoolsRequest =
+  | StripeDevtoolsSignRequest
+  | { v: 1, kind: 'accounts', id: string, api: StripeAccountApi, account?: string }
+  | { v: 1, kind: 'onboarding', id: string, account: string, url: string }
 
 const SINK = Symbol.for('@shooteger/nuxt-stripe:devtools')
 
@@ -51,9 +64,12 @@ export async function setupDevtoolsChannel(adapter: ServerAdapter): Promise<void
   if (!name) return
 
   let channel: BroadcastChannel
+  let ownCall: AsyncLocalStorage<true>
   try {
     const threads = await import('node:worker_threads')
+    const hooks = await import('node:async_hooks')
     channel = new threads.BroadcastChannel(name)
+    ownCall = new hooks.AsyncLocalStorage()
   }
   catch {
     // The dev server does not run on Node.js
@@ -92,11 +108,31 @@ export async function setupDevtoolsChannel(adapter: ServerAdapter): Promise<void
     return signatures.length ? { 'stripe-signature': `t=${timestamp},${signatures.join(',')}` } : undefined
   }
 
+  /** Only with a test key. The errors of Stripe can contain a part of the key */
+  async function answer(message: Exclude<StripeDevtoolsRequest, StripeDevtoolsSignRequest>): Promise<void> {
+    const { mode } = read()
+    const reply = (fields: object) => send({ v: 1, kind: 'answer', id: message.id, ...fields })
+    if (mode !== 'test') return reply({ error: 'The server does not use a test key.' })
+    try {
+      if (message.kind === 'accounts') return reply({ accounts: await ownCall.run(true, () => readAccounts(adapter, message.api, message.account)) })
+      const { account, url } = message
+      const link = await ownCall.run(true, () => onboardingLink(adapter, undefined, { account, returnUrl: url, refreshUrl: url }))
+      reply({ link: { url: link.url, expiresAt: link.expiresAt.getTime() } })
+    }
+    catch (error) {
+      reply({ error: redactSecrets(error instanceof Error ? error.message : String(error)) })
+    }
+  }
+
   channel.onmessage = async (event) => {
-    const message = (event as { data: StripeDevtoolsSignRequest }).data
-    if (message.kind !== 'sign') return
-    const headers = await sign(message.body, message.source).catch(() => undefined)
-    send({ v: 1, kind: 'signed', id: message.id, headers })
+    const message = (event as { data: StripeDevtoolsRequest }).data
+    if (message.kind === 'sign') {
+      const headers = await sign(message.body, message.source).catch(() => undefined)
+      send({ v: 1, kind: 'signed', id: message.id, headers })
+    }
+    else {
+      await answer(message)
+    }
   }
 
   ;(globalThis as Record<symbol, unknown>)[SINK] = (message: StripeDevtoolsMessage) => {
@@ -105,6 +141,9 @@ export async function setupDevtoolsChannel(adapter: ServerAdapter): Promise<void
     if (message.kind === 'webhook' && (message.outcome === 'invalid' || read().mode !== 'test')) {
       const { body: _body, error: _error, ...rest } = message
       send(rest)
+    }
+    else if (message.kind === 'request' && ownCall.getStore()) {
+      send({ ...message, devtools: true })
     }
     else {
       send(message)

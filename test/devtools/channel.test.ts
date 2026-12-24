@@ -1,9 +1,10 @@
 import { BroadcastChannel } from 'node:worker_threads'
 import Stripe from 'stripe'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ServerAdapter } from '../../src/runtime/server/adapter'
 import { setupDevtoolsChannel } from '../../src/runtime/server/devtools'
 import type { StripeDevtoolsMessage } from '../../src/runtime/server/devtools'
+import { startStripeServer } from '../utils/stripeServer'
 
 const TEST_KEY = 'sk_test_abcdefghijklmnopqrstuvwx'
 const SECRETS = { platform: 'whsec_platform_secret', connect: 'whsec_connect_secret', empty: '' }
@@ -12,6 +13,7 @@ const EVENT = '{"id":"evt_1","object":"event","livemode":false}'
 let channel: BroadcastChannel
 const messages: StripeDevtoolsMessage[] = []
 const sink = () => (globalThis as Record<symbol, unknown>)[Symbol.for('@shooteger/nuxt-stripe:devtools')] as ((message: object) => void) | undefined
+const api = await startStripeServer()
 
 async function start(secretKey: string) {
   const name = `test:${Math.random()}`
@@ -19,7 +21,7 @@ async function start(secretKey: string) {
   messages.length = 0
   channel = new BroadcastChannel(name)
   channel.onmessage = event => messages.push((event as { data: StripeDevtoolsMessage }).data)
-  await setupDevtoolsChannel({ config: () => ({ stripe: { secretKey, webhookSecrets: SECRETS }, public: {} }) } as unknown as ServerAdapter)
+  await setupDevtoolsChannel({ config: () => ({ stripe: { secretKey, webhookSecrets: SECRETS, options: api.options }, public: {} }), callHookSync: () => {}, callHook: async () => {} } as unknown as ServerAdapter)
 }
 
 async function receive<K extends StripeDevtoolsMessage['kind']>(kind: K) {
@@ -35,6 +37,13 @@ async function sign(body: string, source?: string) {
   return (await receive('signed')).headers
 }
 
+async function ask(question: object) {
+  channel.postMessage({ v: 1, id: '1', ...question })
+  return receive('answer')
+}
+
+beforeEach(() => api.reset())
+afterAll(() => api.close())
 afterEach(() => {
   channel?.close()
   vi.unstubAllEnvs()
@@ -91,5 +100,58 @@ describe('setupDevtoolsChannel', () => {
     sink()!({ v: 1, kind: 'webhook', at: 1, path: '/', outcome, body: 'private', error: 'private' })
 
     expect(JSON.stringify(await receive('webhook'))).not.toContain('private')
+  })
+
+  it.each([
+    ['a live key', 'sk_live_abcdefghijklmnopqrstuvwx'],
+    ['a key in an unknown format', 'mk_1234'],
+  ])('does not ask Stripe with %s', async (_, key) => {
+    await start(key)
+    for (const question of [{ kind: 'accounts', api: 'v1' }, { kind: 'onboarding', account: 'acct_1', url: 'http://localhost/' }]) {
+      messages.length = 0
+      expect(await ask(question)).toEqual({ v: 1, kind: 'answer', id: '1', error: 'The server does not use a test key.' })
+    }
+
+    expect(api.requests).toEqual([])
+  })
+
+  it('reads accounts without personal data', async () => {
+    api.reply = () => ({ body: { object: 'list', data: [{
+      id: 'acct_1', object: 'account', email: 'jane@example.com', business_profile: { name: 'private' }, individual: { first_name: 'private' },
+      charges_enabled: true, payouts_enabled: false, capabilities: {},
+      requirements: { past_due: ['person_1Jane.verification.document', 'person_2.verification.document'], currently_due: ['external_account', 'write to jane@example.com'], current_deadline: 1_800_000_000 },
+    }] } })
+    await start(TEST_KEY)
+
+    expect(await ask({ kind: 'accounts', api: 'v1' })).toMatchObject({ accounts: [{
+      id: 'acct_1',
+      api: 'v1',
+      state: { status: 'restricted', charges: true, payouts: false, requirements: ['person.verification.document', 'external_account', 'other'], deadline: 1_800_000_000_000 },
+    }] })
+    expect(JSON.stringify(messages)).not.toMatch(/jane|private/i)
+    // The request is in the list, but as one of the DevTools
+    expect(await receive('request')).toMatchObject({ path: '/v1/accounts', devtools: true })
+  })
+
+  it('reads a v2 account with the fields that its state needs', async () => {
+    api.reply = () => ({ body: {
+      id: 'acct_2', object: 'v2.core.account', contact_email: 'jane@example.com', requirements: { entries: [] },
+      configuration: { merchant: null, recipient: { capabilities: { stripe_balance: { stripe_transfers: { status: 'active' }, payouts: { status: 'active' } } } } },
+    } })
+    await start(TEST_KEY)
+
+    expect((await ask({ kind: 'accounts', api: 'v2', account: 'acct_2' })).accounts).toEqual([
+      { id: 'acct_2', api: 'v2', state: { status: 'verified', charges: false, payouts: true, requirements: [], deadline: undefined } },
+    ])
+    expect(decodeURIComponent(api.requests[0]!.url)).toMatch(/^\/v2\/core\/accounts\/acct_2\?include\[0\]=requirements&/)
+  })
+
+  it('returns the error of Stripe without the key', async () => {
+    api.reply = () => ({ status: 401, body: { error: { type: 'invalid_request_error', message: `Invalid API Key provided: ${TEST_KEY}` } } })
+    await start(TEST_KEY)
+    const { error } = await ask({ kind: 'accounts', api: 'v1' })
+
+    expect(error).toContain('Invalid API Key provided')
+    expect(error).not.toContain('abcdef')
   })
 })

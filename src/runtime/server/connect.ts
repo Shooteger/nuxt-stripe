@@ -39,7 +39,7 @@ function checkUrl(name: string, value: string, allowHttp: boolean): string {
 
 export async function onboardingLink(
   adapter: ServerAdapter,
-  event: StripeRequestEvent,
+  event: StripeRequestEvent | undefined,
   { account, returnUrl, refreshUrl, collectionOptions }: StripeOnboardingLinkOptions,
 ): Promise<{ url: string, expiresAt: Date }> {
   if (!isAccountId(account)) throw new NuxtStripeError('NUXT_STRIPE_E004', { option: 'account' })

@@ -39,6 +39,45 @@ describe('redact', () => {
   })
 })
 
+describe('accounts', () => {
+  const ids = (state: ReturnType<typeof createState>) => state.accounts.map(({ id }) => id)
+
+  it('are the ones that the app used, the last used one first', () => {
+    const state = createState(() => {})
+    state.add(webhook({ account: 'acct_1' }))
+    state.add(request({ at: 2, method: 'POST', path: '/v1/refunds', stripeAccount: 'org_1/acct_2' }))
+    state.add(request({ path: '/v1/accounts/acct_3/persons' }))
+    state.add(webhook({ at: 3, account: 'acct_1', type: 'payout.paid' }))
+    // Not used by the app
+    state.add(request({ path: '/v1/accounts/acct_4', devtools: true }))
+
+    expect(ids(state)).toEqual(['acct_1', 'acct_3', 'acct_2'])
+    expect(state.accounts[0]!.lastUse).toEqual({ at: 3, by: 'webhook payout.paid' })
+    expect(state.accounts[2]!.lastUse).toEqual({ at: 2, by: 'POST /v1/refunds' })
+  })
+
+  it('have the API that they were seen with', () => {
+    const state = createState(() => {})
+    state.add(webhook({ account: 'acct_1', type: 'v2.core.account[requirements].updated' }))
+    state.add(request({ path: '/v2/core/accounts/acct_2' }))
+    // Requests for a v2 account can use the v1 API too
+    state.add(request({ stripeAccount: 'acct_2' }))
+
+    expect(state.accounts.map(({ id, api }) => [id, api])).toEqual([['acct_2', 'v2'], ['acct_1', 'v2']])
+  })
+
+  it('have no text that is not an id, and a limit', () => {
+    const state = createState(() => {})
+    state.add(webhook({ account: 'run this' }))
+    state.add(webhook({ account: `acct_${'a'.repeat(200)}` }))
+    expect(ids(state)).toEqual([])
+
+    for (let index = 0; index < 300; index++) state.add(webhook({ account: `acct_${index}` }))
+    expect(state.accounts).toHaveLength(200)
+    expect(ids(state)[0]).toBe('acct_299')
+  })
+})
+
 describe('createState', () => {
   it('redacts every text of an entry and keeps the body away from it', () => {
     const state = createState(() => {})
@@ -84,6 +123,15 @@ describe('createState', () => {
 })
 
 describe('requestWarnings', () => {
+  it('ignores what the panel sends itself', () => {
+    const state = createState(() => {})
+    state.add(request({ stripeAccount: 'acct_1', path: '/v1/accounts/acct_1' }))
+    state.add(request({ at: 2, path: '/v1/accounts/acct_2', devtools: true }))
+    state.add(request({ at: 3, path: '/v1/accounts/acct_2', devtools: true }))
+
+    expect(requestWarnings(state.requests).size).toBe(0)
+  })
+
   function warningsOf(...requests: object[]) {
     const state = createState(() => {})
     for (const fields of requests) state.add(request(fields))

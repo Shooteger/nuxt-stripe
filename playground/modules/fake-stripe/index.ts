@@ -16,6 +16,7 @@ const PATH = '/__fake-stripe'
 const id = (prefix: string) => `${prefix}_${randomUUID().replaceAll('-', '')}`
 
 const REQUIREMENTS = {
+  rejected: { currently_due: [], disabled_reason: 'rejected.fraud' },
   restricted: { currently_due: ['business_profile.url', 'external_account'], disabled_reason: 'requirements.past_due' },
   pending: { currently_due: [], disabled_reason: 'requirements.pending_verification' },
   verified: { currently_due: [], disabled_reason: null },
@@ -92,6 +93,24 @@ export default defineNuxtModule({
       })
     })
 
+    // For the tab Connect of the DevTools: one account in each state
+    for (const status of ['verified', 'restricted', 'pending', 'rejected'] as const) save(accountObject(`acct_playground_${status}`, status))
+    Object.assign(objects.get('acct_playground_restricted')!.requirements, { current_deadline: Math.floor(Date.now() / 1000) + 14 * 86_400 })
+
+    mock.on('GET /v1/accounts', () => ({ body: { object: 'list', has_more: false, data: [...objects.values()].filter(({ object }) => object === 'account') } }))
+    mock.on('GET /v1/accounts/:id', ({ path }) => {
+      const account = objects.get(path.split('/').at(-1)!)
+      return account ? { body: account } : { status: 404, body: { error: { type: 'invalid_request_error', code: 'resource_missing', message: 'Fake Stripe does not know this account' } } }
+    })
+    // An account of the v2 API. Its list has no states
+    const v2Account = {
+      id: 'acct_playground_v2',
+      object: 'v2.core.account',
+      requirements: { entries: [{ awaiting_action_from: 'user', description: 'identity.business_details.address', minimum_deadline: { status: 'currently_due' } }], summary: { minimum_deadline: { status: 'currently_due', time: null } } },
+      configuration: { recipient: { capabilities: { stripe_balance: { stripe_transfers: { status: 'restricted' }, payouts: { status: 'restricted' } } } } },
+    }
+    mock.on('GET /v2/core/accounts', () => ({ body: { data: [{ id: v2Account.id, object: v2Account.object }], next_page_url: null, previous_page_url: null } }))
+    mock.on('GET /v2/core/accounts/:id', () => ({ body: v2Account }))
     mock.on('POST /v1/accounts', () => save(accountObject(id('acct'), 'restricted')))
 
     mock.on('POST /v1/account_links', ({ params }) => {
@@ -175,7 +194,7 @@ export default defineNuxtModule({
     router.post('/events', defineEventHandler(async (event) => {
       const { type, how } = await readBody(event)
       const isConnect = type === 'account.updated'
-      const account = isConnect ? [...objects.keys()].find(key => key.startsWith('acct_')) ?? 'acct_playground' : undefined
+      const account = isConnect ? [...objects.keys()].find(key => /^acct_(?!playground_)/.test(key)) ?? 'acct_playground' : undefined
       const payload = mockStripeEvent(type, {
         account,
         object: account ? objects.get(account) ?? accountObject(account, 'restricted') : { metadata: {} },

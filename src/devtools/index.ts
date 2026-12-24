@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Server } from 'node:net'
 import { relative } from 'node:path'
 import { BroadcastChannel } from 'node:worker_threads'
@@ -15,6 +16,7 @@ import { createActions, readOnlyReason, replayRoute, routePath } from './actions
 import type { Setup } from './actions'
 import { registerAgentTools } from './agent'
 import type { AgentHost, Overview } from './agent'
+import { createConnect, LINK_PATH } from './connect'
 import { listenCommand } from './listen'
 import { createState } from './state'
 import { buildPanel } from './view'
@@ -24,8 +26,9 @@ import type { PanelSpec } from './view'
 interface DevtoolsContext {
   createJsonRenderer(spec: PanelSpec): { view: unknown, updateSpec(spec: PanelSpec): void }
   docks: { register(entry: Record<string, unknown>): unknown }
-  rpc: { register(fn: { name: string, type: 'action', handler: (input: { key?: unknown }) => unknown }): void }
+  rpc: { register(fn: { name: string, type: 'action', handler: (input: Record<string, unknown> | undefined) => unknown }): void }
   agent: AgentHost
+  viteServer?: { middlewares: { use(path: string, handler: (req: IncomingMessage, res: ServerResponse) => void): void } }
   viteConfig: { server: { allowedHosts?: true | string[] }, devtools?: { config?: { clientAuth?: boolean } } }
 }
 
@@ -47,8 +50,6 @@ export function setupDevtools(
   process.env.__NUXT_STRIPE_DEVTOOLS__ = name
   const channel = new BroadcastChannel(name)
   channel.unref()
-  nuxt.hook('close', () => channel.close())
-
   let context: DevtoolsContext | undefined
   let server: Server | undefined
   let routes: StripeWebhookRoute[] = []
@@ -57,6 +58,10 @@ export function setupDevtools(
   const state = createState(() => refresh())
 
   const actions = createActions({ state, setup, send: message => channel.postMessage(message) })
+
+  const connect = createConnect({ state, actions, appUrl: () => origin() + routePath(nuxt.options.app, '/'), onChange: () => refresh() })
+
+  nuxt.hook('close', () => channel.close())
 
   channel.onmessage = (event) => {
     const message = (event as { data: StripeDevtoolsMessage }).data
@@ -109,11 +114,12 @@ export function setupDevtools(
     }
   }
 
-  const commands = () => Object.fromEntries(routes.map((route) => {
+  function origin(): string {
     const { address, https } = setup()
-    const origin = `${https ? 'https' : 'http'}://localhost:${address?.port ?? nuxt.options.devServer.port}`
-    return [route.route, listenCommand(route.file, origin + routePath(nuxt.options.app, route.route))]
-  }))
+    return `${https ? 'https' : 'http'}://localhost:${address?.port ?? nuxt.options.devServer.port}`
+  }
+
+  const commands = () => Object.fromEntries(routes.map(({ file, route }) => [route, listenCommand(file, origin() + routePath(nuxt.options.app, route))]))
 
   nuxt.hook('modules:done', async () => {
     routes = await findWebhookRoutes(nuxt)
@@ -141,14 +147,26 @@ export function setupDevtools(
         listen: commands(),
         webhooks: state.webhooks,
         requests: state.requests,
+        accounts: state.accounts,
+        connect,
         canReplay: entry => !data.readOnly && state.body(entry.key) !== undefined && !!replayRoute(current, entry),
       })
     }
 
     const updateTools = registerAgentTools(ctx.agent, state, actions, overview)
-    ctx.rpc.register({ name: 'nuxt-stripe:replay', type: 'action', handler: async (input) => {
-      await actions.replay(input?.key)
-    } })
+    const clicks: Record<string, (input: Record<string, unknown>) => unknown> = {
+      'replay': ({ key }) => actions.replay(key),
+      'load-accounts': ({ api }) => connect.loadAccounts(api),
+      'load-account': ({ id }) => connect.loadAccount(id),
+      'create-link': ({ id }) => connect.createLink(id),
+    }
+    for (const [name, handler] of Object.entries(clicks)) {
+      ctx.rpc.register({ name: `nuxt-stripe:${name}`, type: 'action', handler: async (input) => {
+        await handler(input ?? {})
+      } })
+    }
+    ctx.viteServer?.middlewares.use(LINK_PATH, connect.openLink)
+
     const panel = ctx.createJsonRenderer(spec())
     ctx.docks.register({
       id: 'nuxt-stripe',

@@ -78,7 +78,7 @@ export function registerAgentTools(host: AgentHost, state: DevtoolsState, action
   host.registerTool({
     id: 'nuxt-stripe:requests',
     title: 'Stripe requests',
-    description: `Lists the last requests this dev server sent to Stripe, newest first. \`warnings\`: "missing account" = the same request also ran for a connected account, "duplicate" = it was sent twice within a second. ${UNTRUSTED}`,
+    description: `Lists the last requests this dev server sent to Stripe, newest first. \`warnings\`: "missing account" = the same request also ran for a connected account, "duplicate" = it was sent twice within a second. \`devtools\`: sent by the DevTools panel, not by the app. ${UNTRUSTED}`,
     safety: 'read',
     inputSchema: { type: 'object', properties: { limit: limitSchema } },
     handler: (args) => {
@@ -87,6 +87,25 @@ export function registerAgentTools(host: AgentHost, state: DevtoolsState, action
         .slice(0, limit(args?.limit))
         .map(({ key, at, ...entry }) => ({ time: time(at), ...entry, warnings: warnings.get(key) ?? [] }))
     },
+  })
+
+  host.registerTool({
+    id: 'nuxt-stripe:accounts',
+    title: 'Stripe connected accounts',
+    description: 'Lists the connected accounts this dev server has seen in webhooks and requests, the last used one first. `state` is only there when the developer has loaded it in the panel, and is as old as `loaded`. Does not contact Stripe.',
+    safety: 'read',
+    inputSchema: { type: 'object', properties: { limit: limitSchema } },
+    handler: args => state.accounts
+      .slice(0, limit(args?.limit))
+      .map(({ id, api, lastUse, state }) => {
+        const { at, deadline, ...rest } = state ?? {}
+        return {
+          id,
+          api,
+          lastUse: lastUse && { time: time(lastUse.at), by: lastUse.by },
+          state: at === undefined ? undefined : { ...rest, deadline: deadline && time(deadline), loaded: time(at) },
+        }
+      }),
   })
 
   let trigger: { unregister(): void } | undefined

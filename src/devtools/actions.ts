@@ -2,11 +2,12 @@ import { randomUUID } from 'node:crypto'
 import { request as requestHttp } from 'node:http'
 import { request as requestHttps } from 'node:https'
 import type { AddressInfo } from 'node:net'
-import type { StripeDevtoolsMessage, StripeDevtoolsSignRequest } from '../runtime/server/devtools'
+import type { StripeDevtoolsMessage, StripeDevtoolsRequest } from '../runtime/server/devtools'
 import type { StripeWebhookEventType } from '../runtime/types'
 import { isAccountId } from '../runtime/utils/keys'
 import { mockStripeEvent } from '../test-utils/events'
 import type { StripeWebhookRoute } from '../webhook-routes'
+import { redact } from './state'
 import type { DevtoolsState, WebhookEntry } from './state'
 
 /** What decides if the panel and agents may send events. Read again for every action */
@@ -59,30 +60,41 @@ export interface DeliveryResult {
   untrustedErrorText?: string
 }
 
+type Answer = Extract<StripeDevtoolsMessage, { kind: 'signed' | 'answer' }>
+// Not `Omit`, that would merge the union into one type
+type WithoutId<T> = T extends unknown ? Omit<T, 'v' | 'id'> : never
+
 export function createActions(options: {
   state: DevtoolsState
   setup: () => Setup
-  send: (message: StripeDevtoolsSignRequest) => void
+  send: (message: StripeDevtoolsRequest) => void
 }) {
   const { state, setup, send } = options
-  const signing = new Map<string, (headers: Record<string, string> | undefined) => void>()
+  const waiting = new Map<string, (answer: Answer) => void>()
 
   function assertAllowed() {
     const reason = readOnlyReason(state, setup())
     if (reason) throw new Error(`Not possible, because ${reason}.`)
   }
 
-  async function sign(body: string, source?: string): Promise<Record<string, string>> {
+  /** Waits for the answer of the server. undefined = it did not answer in time */
+  async function ask(question: WithoutId<StripeDevtoolsRequest>, timeout = 5000): Promise<Answer | undefined> {
     const id = randomUUID()
-    const headers = await new Promise<Record<string, string> | undefined>((resolve) => {
-      const timeout = setTimeout(resolve, 5000)
-      signing.set(id, (result) => {
-        clearTimeout(timeout)
+    const answer = await new Promise<Answer | undefined>((resolve) => {
+      const timer = setTimeout(resolve, timeout)
+      waiting.set(id, (result) => {
+        clearTimeout(timer)
         resolve(result)
       })
-      send({ v: 1, kind: 'sign', id, body, source })
+      send({ ...question, v: 1, id } as StripeDevtoolsRequest)
     })
-    signing.delete(id)
+    waiting.delete(id)
+    return answer
+  }
+
+  async function sign(body: string, source?: string): Promise<Record<string, string>> {
+    const answer = await ask({ kind: 'sign', body, source })
+    const headers = answer?.kind === 'signed' && answer.headers
     if (!headers) throw new Error('The server did not sign the event. It needs a test key, a webhook secret and a test event.')
     return headers
   }
@@ -134,9 +146,21 @@ export function createActions(options: {
   }
 
   return {
+    assertAllowed,
+
     /** For the answers of the server */
     onMessage(message: StripeDevtoolsMessage) {
-      if (message.kind === 'signed') signing.get(message.id)?.(message.headers)
+      if (message.kind === 'signed' || message.kind === 'answer') waiting.get(message.id)?.(message)
+    },
+
+    /** Something that needs a test key and can contact Stripe */
+    async request(question: WithoutId<Exclude<StripeDevtoolsRequest, { kind: 'sign' }>>): Promise<Extract<Answer, { kind: 'answer' }>> {
+      assertAllowed()
+      const answer = await ask(question, 30_000)
+      if (answer?.kind !== 'answer') throw new Error('The server did not answer within 30 seconds.')
+      if (answer.error) throw new Error(redact(answer.error))
+      assertAllowed()
+      return answer
     },
 
     async replay(key: unknown): Promise<DeliveryResult> {

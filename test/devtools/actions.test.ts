@@ -7,7 +7,6 @@ import type { Setup } from '../../src/devtools/actions'
 import { registerAgentTools } from '../../src/devtools/agent'
 import type { AgentHost, Overview } from '../../src/devtools/agent'
 import { createState } from '../../src/devtools/state'
-import type { StripeDevtoolsSignRequest } from '../../src/runtime/server/devtools'
 
 const received: { url?: string, headers: IncomingHttpHeaders, body: string }[] = []
 let answer = { status: 200, headers: {}, body: '{"received":true}' }
@@ -40,7 +39,7 @@ function start({ mode = 'test', ...changes }: Partial<Setup> & { mode?: string }
   const state = createState(() => {})
   state.add({ v: 1, kind: 'config', at: 1, mode: mode as 'test', isWrongKey: false, secretNames: ['platform'], maskedKeys: {}, stripeVersion: '1', apiVersion: '1' })
 
-  const signed: StripeDevtoolsSignRequest[] = []
+  const signed: object[] = []
   const actions = createActions({ state, setup: () => setup, send: (message) => {
     signed.push(message)
     queueMicrotask(() => actions.onMessage({ v: 1, kind: 'signed', id: message.id, headers: { 'stripe-signature': 'signed' } }))
@@ -73,6 +72,7 @@ describe('when events can only be read', () => {
 
     await expect(actions.replay(addWebhook())).rejects.toThrow('Not possible, because')
     await expect(actions.trigger({ type: 'invoice.paid' })).rejects.toThrow('Not possible, because')
+    await expect(actions.request({ kind: 'accounts', api: 'v1' })).rejects.toThrow('Not possible, because')
     expect(signed).toEqual([])
     expect(received).toEqual([])
   })
@@ -104,13 +104,29 @@ describe('when events can only be read', () => {
     const update = registerAgentTools(host, state, actions, () => ({ readOnly }) as Overview)
 
     update()
-    expect([...tools]).toEqual(['nuxt-stripe:config', 'nuxt-stripe:webhooks', 'nuxt-stripe:requests'])
+    expect([...tools]).toEqual(['nuxt-stripe:config', 'nuxt-stripe:webhooks', 'nuxt-stripe:requests', 'nuxt-stripe:accounts'])
     readOnly = undefined
     update()
     expect(tools).toContain('nuxt-stripe:trigger')
     readOnly = 'the server uses a live key'
     update()
     expect(tools).not.toContain('nuxt-stripe:trigger')
+  })
+
+  it('tells agents about accounts without asking Stripe', async () => {
+    const { state, actions, signed } = start()
+    const tools = new Map<string, (args: object) => unknown>()
+    registerAgentTools({ registerTool: ({ id, handler }) => {
+      tools.set(id, handler as never)
+      return { unregister: () => {} }
+    } }, state, actions, () => ({}) as Overview)
+    state.add({ v: 1, kind: 'request', at: 0, method: 'GET', path: '/v1/balance', stripeAccount: 'acct_1', status: 200, elapsed: 1 } as never)
+    const lastUse = { time: '1970-01-01T00:00:00.000Z', by: 'GET /v1/balance' }
+
+    expect(await tools.get('nuxt-stripe:accounts')!({})).toEqual([{ id: 'acct_1', api: 'v1', lastUse, state: undefined }])
+    state.addAccount({ id: 'acct_1', api: 'v1', state: { status: 'restricted', charges: false, payouts: false, requirements: ['external_account'], deadline: 0 } })
+    expect(await tools.get('nuxt-stripe:accounts')!({})).toMatchObject([{ lastUse, state: { status: 'restricted', requirements: ['external_account'], loaded: expect.any(String) } }])
+    expect(signed).toEqual([])
   })
 })
 

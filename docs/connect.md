@@ -134,6 +134,8 @@ Coming back to `returnUrl` does not mean that the onboarding is finished. Read t
 | `restricted` | Something is missing. Also a new account before the onboarding | Send the person to the onboarding |
 | `rejected` | Stripe has closed or refused the account | It cannot be used any more |
 
+While you develop, the [DevTools panel](./devtools.md#connect) shows the state of the accounts your app uses.
+
 Save the state in your database and update it with the webhook:
 
 ```ts

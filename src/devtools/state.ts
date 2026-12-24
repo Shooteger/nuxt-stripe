@@ -1,4 +1,6 @@
 import type { StripeDevtoolsMessage } from '../runtime/server/devtools'
+import type { StripeAccountApi, StripeAccountReport } from '../runtime/server/devtools-accounts'
+import { isAccountId } from '../runtime/utils/keys'
 import { redactSecrets } from '../runtime/utils/secretKey'
 
 type Message<K extends StripeDevtoolsMessage['kind']> = Omit<Extract<StripeDevtoolsMessage, { kind: K }>, 'v' | 'kind'>
@@ -6,6 +8,16 @@ type Message<K extends StripeDevtoolsMessage['kind']> = Omit<Extract<StripeDevto
 export type ServerReport = Message<'config'>
 export type WebhookEntry = Omit<Message<'webhook'>, 'body'> & { key: string }
 export type RequestEntry = Message<'request'> & { key: string }
+
+export interface AccountEntry {
+  id: string
+  /** `v1` until something shows that it is a v2 account */
+  api: StripeAccountApi
+  /** By the app, not by the DevTools */
+  lastUse?: { at: number, by: string }
+  /** As Stripe reported it, `at` is the time of the answer */
+  state?: StripeAccountReport['state'] & { at: number }
+}
 
 const MAX_ENTRIES = 200
 const MAX_TEXT = 300
@@ -37,6 +49,7 @@ function redactAll<T extends object>(entry: T): T {
 export function createState(onChange: () => void) {
   const webhooks: WebhookEntry[] = []
   const requests: RequestEntry[] = []
+  const accounts: AccountEntry[] = []
   const bodies = new Map<string, string>()
   let count = 0
   let server: ServerReport | undefined
@@ -46,9 +59,29 @@ export function createState(onChange: () => void) {
     if (list.length > MAX_ENTRIES) bodies.delete(list.pop()!.key)
   }
 
+  function useAccount(account: string | undefined, isV2: boolean, by: string, at: number) {
+    // A request can name the organization in front: `org_1/acct_1`
+    const id = account?.split('/').at(-1)
+    if (!isAccountId(id) || id.length > 80) return
+    const index = accounts.findIndex(entry => entry.id === id)
+    const entry = index < 0 ? { id, api: 'v1' as const } : accounts.splice(index, 1)[0]!
+    accounts.unshift({ ...entry, ...isV2 && { api: 'v2' }, lastUse: { at, by } })
+    accounts.length = Math.min(accounts.length, MAX_ENTRIES)
+  }
+
   return {
     webhooks,
     requests,
+    /** The connected accounts this dev server has seen, the last used one first */
+    accounts,
+    /** What Stripe answered. Keeps the order, so nothing moves away from the mouse */
+    addAccount({ id, api, state }: StripeAccountReport) {
+      const index = accounts.findIndex(entry => entry.id === id)
+      const entry = { ...accounts[index], id, api, ...state && { state: { ...state, at: Date.now() } } }
+      if (index >= 0) accounts[index] = entry
+      else if (accounts.length < MAX_ENTRIES) accounts.push(entry)
+      onChange()
+    },
     get server() {
       return server
     },
@@ -63,11 +96,15 @@ export function createState(onChange: () => void) {
       else if (message.kind === 'request') {
         const { v: _v, kind: _kind, ...entry } = message
         push(requests, { ...entry, path: cleanPath(entry.path), key })
+        const { method, path, devtools } = requests[0]!
+        const [, version, named] = /^\/(v1|v2\/core)\/accounts\/(acct_\w+)/.exec(path) ?? []
+        if (!devtools) useAccount(entry.stripeAccount ?? named, !entry.stripeAccount && version === 'v2/core', `${method} ${path}`, entry.at)
       }
       else if (message.kind === 'webhook') {
         const { v: _v, kind: _kind, body, ...entry } = message
         if (body !== undefined) bodies.set(key, body)
         push(webhooks, { ...entry, path: cleanPath(entry.path), key })
+        useAccount(entry.account, !!entry.type?.startsWith('v2.core.account'), `webhook ${webhooks[0]!.type}`, entry.at)
       }
       else {
         return
@@ -85,7 +122,8 @@ export type RequestWarning = 'missing account' | 'duplicate'
 const pathTemplate = (path: string) => path.split('/').map((part, index) => index > 1 && /[A-Z\d]/.test(part) ? ':id' : part).join('/')
 
 /** Finds the requests that probably are a mistake. `requests` is ordered from new to old */
-export function requestWarnings(requests: readonly RequestEntry[]): Map<string, RequestWarning[]> {
+export function requestWarnings(all: readonly RequestEntry[]): Map<string, RequestWarning[]> {
+  const requests = all.filter(({ devtools }) => !devtools)
   const withAccount = new Set<string>()
   for (const { method, path, stripeAccount } of requests) {
     if (stripeAccount) withAccount.add(`${method} ${pathTemplate(path)}`)

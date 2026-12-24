@@ -1,9 +1,11 @@
 import { ERRORS } from '../runtime/errors'
 import type { StripeErrorCode } from '../runtime/errors'
-import type { StripeWebhookOutcome } from '../runtime/types'
+import type { StripeAccountStatus, StripeWebhookOutcome } from '../runtime/types'
 import type { Overview } from './agent'
+import { needsOnboarding } from './connect'
+import type { Connect } from './connect'
 import { requestWarnings } from './state'
-import type { RequestEntry, WebhookEntry } from './state'
+import type { AccountEntry, RequestEntry, WebhookEntry } from './state'
 
 type Color = 'default' | 'success' | 'warning' | 'danger' | 'info'
 
@@ -12,7 +14,7 @@ interface Node {
   type: string
   props: Record<string, unknown>
   children?: Node[]
-  on?: Record<string, unknown>
+  on?: { press: { action: string, params: Record<string, unknown> } }
 }
 
 export interface PanelSpec {
@@ -26,6 +28,8 @@ export interface PanelData {
   listen: Record<string, string>
   webhooks: readonly WebhookEntry[]
   requests: readonly RequestEntry[]
+  accounts: readonly AccountEntry[]
+  connect: Pick<Connect, 'busy' | 'error' | 'linkOf'>
   canReplay: (entry: WebhookEntry) => boolean
 }
 
@@ -37,6 +41,8 @@ const text = (text: string, props = {}): Node => ({ type: 'Text', props: { text,
 const muted = (value: string) => text(value, { color: 'muted' })
 const badge = (text: string, variant: Color = 'default'): Node => ({ type: 'Badge', props: { text, variant } })
 const card = (title: string, children: Node[]): Node => ({ type: 'Card', props: { title }, children: [column(children, { gap: 12 })] })
+const button = (label: string, action: string, params: Record<string, unknown>, props = {}): Node =>
+  ({ type: 'Button', props: { label, ...props }, on: { press: { action: `nuxt-stripe:${action}`, params } } })
 const codeBlock = (code: string, language: string): Node => ({ type: 'CodeBlock', props: { code, language } })
 
 // A long line makes the whole panel wider than the window, and the DevTools cut that off. This many
@@ -195,7 +201,7 @@ function webhooksTab({ webhooks, overview, listen, canReplay }: PanelData): Node
           cell(widths[2]!, badge(`${entry.status} ${entry.outcome}`, OUTCOMES[entry.outcome])),
           cell(widths[3]!, muted(milliseconds(entry.duration))),
           cell(widths[4]!, canReplay(entry)
-            ? { type: 'Button', props: { label: 'Replay' }, on: { press: { action: 'nuxt-stripe:replay', params: { key: entry.key } } } }
+            ? button('Replay', 'replay', { key: entry.key })
             : text('')),
         ], { gap: 12, wrap: false }),
         ...code
@@ -230,6 +236,7 @@ function requestsTab({ requests }: PanelData): Node {
       const details = [
         entry.stripeAccount ? `account ${shorten(entry.stripeAccount, 28)}` : 'platform account',
         entry.requestId && shorten(entry.requestId, 32),
+        entry.devtools && 'sent by this panel',
       ].filter(Boolean).join(' · ')
       const failed = entry.status === 0 || entry.status >= 400
       return [
@@ -239,6 +246,7 @@ function requestsTab({ requests }: PanelData): Node {
           wideCell([
             row([
               text(`${entry.method} ${shorten(entry.path, 64)}`, { weight: 'medium' }),
+              ...entry.devtools ? [badge('DevTools', 'info')] : [],
               ...(warnings.get(entry.key) ?? []).map(warning => badge(warning, 'warning')),
             ]),
             text(details, { variant: 'caption' }),
@@ -246,6 +254,79 @@ function requestsTab({ requests }: PanelData): Node {
           cell(widths[2]!, badge(entry.status ? String(entry.status) : 'none', failed ? 'danger' : 'success')),
           cell(widths[3]!, muted(milliseconds(entry.elapsed))),
         ], { gap: 12, wrap: false }),
+      ]
+    }),
+  ])
+}
+
+const ACCOUNTS: Record<StripeAccountStatus, Color> = {
+  verified: 'success',
+  pending: 'info',
+  restricted: 'warning',
+  rejected: 'danger',
+}
+
+const date = (at: number) => new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+const yesNo = (value: boolean) => value ? 'yes' : 'no'
+
+function connectTab({ accounts, connect: { busy, error, linkOf }, overview: { readOnly } }: PanelData): Node {
+  const load = readOnly
+    ? [muted(`Read only: Stripe is not asked for an account, because ${readOnly}.`)]
+    : [
+        row([
+          button('Load accounts', 'load-accounts', { api: 'v1' }, { loading: busy.has('accounts v1') }),
+          button('Load v2 accounts', 'load-accounts', { api: 'v2' }, { loading: busy.has('accounts v2') }),
+          muted('Asks Stripe for the first 10 connected accounts.'),
+        ], { padding: 4 }),
+        ...error ? [errorBlock(error)] : [],
+      ]
+  if (!accounts.length) {
+    return column([
+      text('No connected accounts yet', { variant: 'subheading' }),
+      text('An account shows up here when your app uses it in a request, or when a webhook belongs to it.'),
+      ...load,
+    ], { gap: 12 })
+  }
+
+  const widths = [undefined, 96, 72, 72, 112]
+  return column([
+    ...load,
+    ...rowsNote(accounts.length),
+    header(widths, ['Account', 'State', 'Charges', 'Payouts', '']),
+    ...accounts.slice(0, MAX_ROWS).flatMap((entry) => {
+      const { id, api, lastUse, state } = entry
+      const link = readOnly ? undefined : linkOf(id)
+      const details = [
+        api === 'v2' && 'v2 account',
+        lastUse ? `last used ${time(lastUse.at)} by ${shorten(lastUse.by, 60)}` : 'not used by your app yet',
+        state && `state of ${time(state.at)}`,
+      ].filter(Boolean).join(' · ')
+      return [
+        { type: 'Divider', props: {} },
+        row([
+          wideCell([text(shorten(id, 40), { weight: 'medium' }), text(details, { variant: 'caption' })]),
+          cell(widths[1]!, state ? badge(state.status, ACCOUNTS[state.status]) : muted('not loaded')),
+          cell(widths[2]!, muted(state ? yesNo(state.charges) : '')),
+          cell(widths[3]!, muted(state ? yesNo(state.payouts) : '')),
+          cell(widths[4]!, readOnly ? text('') : button(state ? 'Load again' : 'Load state', 'load-account', { id }, { loading: busy.has(`account ${id}`) })),
+        ], { gap: 12, wrap: false }),
+        ...state?.requirements.length
+          ? [column([
+              text(`Stripe still needs${state.deadline ? ` until ${date(state.deadline)}` : ''}:`),
+              row(state.requirements.map(name => text(name, { variant: 'code' }))),
+            ], { gap: 4, padding: 8 })]
+          : [],
+        ...!readOnly && needsOnboarding(entry)
+          ? [row([
+              link
+                ? { type: 'Link', props: { href: link, label: 'Open the onboarding', external: true } }
+                : button('Create onboarding link', 'create-link', { id }, { loading: busy.has(`link ${id}`) }),
+              muted(link ? 'Works once and only for a few minutes. Whoever opens it can enter details for this account.' : ''),
+            ], { padding: 8 })]
+          : [],
+        ...state?.status === 'restricted' && api === 'v2'
+          ? [column([muted('createStripeOnboardingLink only uses the v1 API. Create the link for a v2 account with stripe.v2.core.accountLinks.')], { padding: 8 })]
+          : [],
       ]
     }),
   ])
@@ -275,6 +356,7 @@ const testCardsTab = (): Node => column([
 export function buildPanel(data: PanelData): PanelSpec {
   const failed = data.webhooks.filter(({ outcome }) => OUTCOMES[outcome] === 'danger').length
   const problems = data.overview.warnings.length
+
   const root: Node = {
     type: 'Tabs',
     props: {
@@ -282,10 +364,12 @@ export function buildPanel(data: PanelData): PanelSpec {
         { value: 'overview', label: 'Overview', ...problems ? { badge: String(problems), badgeVariant: 'warning' } : {} },
         { value: 'webhooks', label: 'Webhooks', ...failed ? { badge: `${failed} failed`, badgeVariant: 'danger' } : {} },
         { value: 'requests', label: 'Requests' },
+        { value: 'connect', label: 'Connect' },
+
         { value: 'cards', label: 'Test cards' },
       ],
     },
-    children: [overviewTab(data), webhooksTab(data), requestsTab(data), testCardsTab()].map(tab => column([tab], { padding: 8 })),
+    children: [overviewTab(data), webhooksTab(data), requestsTab(data), connectTab(data), testCardsTab()].map(tab => column([tab], { padding: 8 })),
   }
 
   // The DevTools want a flat map
