@@ -1,4 +1,40 @@
 
+## v3.0.1
+
+[compare changes](https://github.com/Shooteger/nuxt-stripe/compare/v3.0.0...v3.0.1)
+
+### 🩹 Fixes
+
+- Refuse secret keys anywhere in the public stripe config ([fa8f1d2](https://github.com/Shooteger/nuxt-stripe/commit/fa8f1d2))
+- Keep the useClientStripe auto-import with imports.scan disabled ([bf280fd](https://github.com/Shooteger/nuxt-stripe/commit/bf280fd))
+- Return a manually set instance from loadStripe() without a configured key ([deb333d](https://github.com/Shooteger/nuxt-stripe/commit/deb333d))
+- **types:** Accept events of another h3 version in useServerStripe ([b26445b](https://github.com/Shooteger/nuxt-stripe/commit/b26445b))
+- Set the module version in its meta ([7a9a886](https://github.com/Shooteger/nuxt-stripe/commit/7a9a886))
+- **playground:** Do not log the Stripe server instance ([6a74add](https://github.com/Shooteger/nuxt-stripe/commit/6a74add))
+- Accept Slovak locales and tax ID types in the public stripe config ([d86f21b](https://github.com/Shooteger/nuxt-stripe/commit/d86f21b))
+
+### 📖 Documentation
+
+- Remove v2.2.1 entries from the v3.0.0 changelog ([9c9add7](https://github.com/Shooteger/nuxt-stripe/commit/9c9add7))
+- Describe the wider secret key check and warn about logging the instance ([9be31d3](https://github.com/Shooteger/nuxt-stripe/commit/9be31d3))
+
+### 📦 Build
+
+- Make a fresh clone buildable and check types before a release ([3650fee](https://github.com/Shooteger/nuxt-stripe/commit/3650fee))
+
+### ✅ Tests
+
+- Use a local Stripe mock instead of the real API ([53a8230](https://github.com/Shooteger/nuxt-stripe/commit/53a8230))
+- Cover the secret key check on a real server and in the browser ([eb0668e](https://github.com/Shooteger/nuxt-stripe/commit/eb0668e))
+
+### 🤖 CI
+
+- Run lint, tests and type checks ([2abab82](https://github.com/Shooteger/nuxt-stripe/commit/2abab82))
+
+### ❤️ Contributors
+
+- Maurice Putz ([@Shooteger](https://github.com/Shooteger))
+
 ## v3.0.0
 
 [compare changes](https://github.com/Shooteger/nuxt-stripe/compare/v2.2.1...v3.0.0)
