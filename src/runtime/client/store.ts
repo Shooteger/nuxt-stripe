@@ -3,6 +3,7 @@ import { markRaw, ref, shallowRef } from 'vue'
 import type { Ref, ShallowRef } from 'vue'
 import { describeCause, NuxtStripeError } from '../errors'
 import type { StripeErrorCode } from '../errors'
+import { isAccountId } from '../utils/keys'
 import { isSecret } from '../utils/secretKey'
 import { stableStringify } from '../utils/stable'
 
@@ -25,7 +26,7 @@ export function reportStripeError(code: StripeErrorCode, cause?: unknown): NuxtS
 }
 
 const hasInvalidAccount = (options: StripeConstructorOptions) =>
-  'stripeAccount' in options && !/^acct_\w+$/.test(options.stripeAccount ?? '')
+  'stripeAccount' in options && !isAccountId(options.stripeAccount)
 
 /**
  * An `undefined` value does not override, except for `stripeAccount`: an empty account has to stay

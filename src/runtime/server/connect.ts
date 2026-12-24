@@ -2,9 +2,9 @@ import type Stripe from 'stripe'
 import { describeCause, formatStripeMessage, NuxtStripeError } from '../errors'
 import type { StripeErrorCode } from '../errors'
 import type { StripeRequestEvent } from '../types'
-import { keyMode } from '../utils/keys'
+import { isAccountId, keyMode } from '../utils/keys'
 import type { ServerAdapter } from './adapter'
-import { isAccountId, platformClient } from './client'
+import { platformClient, stripeConfig } from './client'
 
 export interface StripeOnboardingLinkOptions {
   /** From the record of the signed-in user, never from the body, the query or `refreshUrl` */
@@ -44,8 +44,7 @@ export async function onboardingLink(
 ): Promise<{ url: string, expiresAt: Date }> {
   if (!isAccountId(account)) throw new NuxtStripeError('NUXT_STRIPE_E004', { option: 'account' })
 
-  const { stripe: config } = adapter.config(event) as { stripe?: { secretKey?: string } }
-  const allowHttp = keyMode(config?.secretKey) !== 'live'
+  const allowHttp = keyMode(stripeConfig(adapter, event).secretKey) !== 'live'
 
   const link = await platformClient(adapter, event).accountLinks.create({
     type: 'account_onboarding',

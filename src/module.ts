@@ -313,7 +313,7 @@ export {}
 
     if (nuxt.options.dev) {
       addNitroPlugin({ nitro3: server("services/devtools"), nitro2: server("legacy/devtools") });
-      setupDevtools(nuxt, warnings, logger);
+      setupDevtools(nuxt, warnings, logger, installed["@stripe/stripe-js"]);
     }
   },
 });

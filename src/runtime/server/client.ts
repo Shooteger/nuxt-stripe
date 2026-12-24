@@ -2,7 +2,7 @@ import Stripe from 'stripe'
 import { formatStripeMessage, NuxtStripeError } from '../errors'
 import type { StripeErrorCode } from '../errors'
 import type { StripeAccountScope, StripeRequestEvent, StripeRequestHook } from '../types'
-import { isWrongSecretKey } from '../utils/keys'
+import { isAccountId, isWrongSecretKey } from '../utils/keys'
 import { stableStringify } from '../utils/stable'
 import type { ServerAdapter } from './adapter'
 import { devtoolsSink } from './core'
@@ -11,10 +11,6 @@ import { env } from './guard'
 
 type HttpClient = NonNullable<StripeOptions['httpClient']>
 type HttpResponse = Awaited<ReturnType<HttpClient['makeRequest']>>
-
-export function isAccountId(value: unknown): value is string {
-  return typeof value === 'string' && /^acct_\w+$/.test(value)
-}
 
 /** `stripe` is missing when the module is not in `modules` (e.g. the runtime was imported by path) */
 export function stripeConfig(adapter: ServerAdapter, event?: StripeRequestEvent): PrivateStripeConfig {

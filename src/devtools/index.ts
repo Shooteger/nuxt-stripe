@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto'
-import { createRequire } from 'node:module'
 import type { Server } from 'node:net'
 import { relative } from 'node:path'
 import { BroadcastChannel } from 'node:worker_threads'
@@ -33,20 +32,16 @@ interface DevtoolsContext {
 // An image, not the name of an icon set: those are loaded from the internet
 const ICON = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#7a73ff" stroke-width="2"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 10h19M6.5 15h4"/></svg>')}`
 
-function installedVersion(id: string, rootDir: string): string | undefined {
-  try {
-    return createRequire(`${rootDir}/`)(`${id}/package.json`).version
-  }
-  catch {
-    return undefined
-  }
-}
-
 /**
  * Adds the DevTools panel, the MCP tools and the checks in the terminal. Called at the end of the
  * module setup, only in development. `warnings` still grows until `modules:done`.
  */
-export function setupDevtools(nuxt: Nuxt, warnings: readonly StripeWarning[], logger: ReturnType<typeof useLogger>): void {
+export function setupDevtools(
+  nuxt: Nuxt,
+  warnings: readonly StripeWarning[],
+  logger: ReturnType<typeof useLogger>,
+  stripeJsVersion: string | undefined,
+): void {
   // Read by the Nitro plugin, which runs in a worker with a copy of the environment
   const name = `nuxt-stripe:${randomUUID()}`
   process.env.__NUXT_STRIPE_DEVTOOLS__ = name
@@ -88,7 +83,7 @@ export function setupDevtools(nuxt: Nuxt, warnings: readonly StripeWarning[], lo
   const versions = {
     '@shooteger/nuxt-stripe': version,
     'nuxt': nuxt._version,
-    '@stripe/stripe-js': installedVersion('@stripe/stripe-js', nuxt.options.rootDir),
+    '@stripe/stripe-js': stripeJsVersion,
   }
 
   function overview(): Overview {

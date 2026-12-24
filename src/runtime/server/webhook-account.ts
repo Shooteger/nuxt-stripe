@@ -1,5 +1,5 @@
 import type { StripeWebhookEvent } from '../types'
-import { isAccountId } from './client'
+import { isAccountId } from '../utils/keys'
 
 export type StripeWebhookAccount = { account: string } | { none: true } | { unresolved: string }
 

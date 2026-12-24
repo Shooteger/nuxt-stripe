@@ -4,6 +4,7 @@ import { request as requestHttps } from 'node:https'
 import type { AddressInfo } from 'node:net'
 import type { StripeDevtoolsMessage, StripeDevtoolsSignRequest } from '../runtime/server/devtools'
 import type { StripeWebhookEventType } from '../runtime/types'
+import { isAccountId } from '../runtime/utils/keys'
 import { mockStripeEvent } from '../test-utils/events'
 import type { StripeWebhookRoute } from '../webhook-routes'
 import type { DevtoolsState, WebhookEntry } from './state'
@@ -151,7 +152,7 @@ export function createActions(options: {
       assertAllowed()
       const { type, account, path } = input
       if (typeof type !== 'string' || !/^[\w.[\]]{1,200}$/.test(type)) throw new Error('`type` has to be a Stripe event type, for example payment_intent.succeeded.')
-      if (account !== undefined && (typeof account !== 'string' || !/^acct_\w+$/.test(account))) throw new Error('`account` has to be an account id (acct_).')
+      if (account !== undefined && !isAccountId(account)) throw new Error('`account` has to be an account id (acct_).')
 
       const routes = setup().routes.filter(({ exact }) => exact).map(({ route }) => route)
       if (!routes.length) throw new Error('No webhook route was found. Export `defineStripeWebhook()` from a file in server/api.')

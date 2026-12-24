@@ -15,6 +15,15 @@ export function isWrongSecretKey(value: unknown): boolean {
   return typeof value === 'string' && NOT_AN_API_KEY.test(value.trim())
 }
 
+/** False for placeholders (`''`, `undefined`, `whsec_...`): anybody could sign an event with them */
+export function isWebhookSecret(value: unknown): value is string {
+  return typeof value === 'string' && /^whsec_[\w+/=-]+$/.test(value.trim())
+}
+
+export function isAccountId(value: unknown): value is string {
+  return typeof value === 'string' && /^acct_\w+$/.test(value)
+}
+
 /**
  * The modes of a test key next to a live key, or undefined when they match or one of them is
  * unknown. Contains no key, so the result is safe to print.
