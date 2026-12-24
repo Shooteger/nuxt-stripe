@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h, isProxy, nextTick } from 'vue'
+import { defineComponent, h, isProxy, nextTick, reactive } from 'vue'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { useNuxtApp, useRuntimeConfig } from 'nuxt/app'
 import { useClientStripe } from '../../src/runtime/composables/useClientStripe'
@@ -190,6 +190,33 @@ describe('useClientStripe', () => {
 
       expect((a as unknown as FakeStripe).key).toBe('pk_test123')
       expect((b as unknown as FakeStripe).key).toBe('pk_test_other')
+    })
+
+    // A shop that switches the connected account in one reactive object
+    it('loads the options as they were when loadStripe() was called', async () => {
+      stripeConfig().manualClientLoad = true
+      const composable = await mountHarness()
+      const options = reactive({ stripeAccount: 'acct_A' })
+
+      const first = composable.loadStripe(undefined, options)
+      options.stripeAccount = 'acct_B'
+      const second = composable.loadStripe(undefined, options)
+      const accounts = (await Promise.all([first, second, composable.loadStripe(undefined, { stripeAccount: 'acct_A' })]))
+        .map(instance => (instance as unknown as FakeStripe).options?.stripeAccount)
+
+      expect(accounts).toEqual(['acct_A', 'acct_B', 'acct_A'])
+    })
+
+    it('never shares an instance of an account that was set after the call', async () => {
+      stripeConfig().manualClientLoad = true
+      const composable = await mountHarness()
+      const options = reactive<{ stripeAccount?: string }>({ stripeAccount: undefined })
+
+      const load = composable.loadStripe(undefined, options)
+      options.stripeAccount = 'acct_A'
+      await load
+
+      expect((composable.stripe as unknown as FakeStripe).options).not.toHaveProperty('stripeAccount')
     })
 
     it('isLoading describes the shared instance only, not loads of separate instances', async () => {

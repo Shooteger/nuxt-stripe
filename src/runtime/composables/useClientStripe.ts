@@ -121,6 +121,10 @@ export function useClientStripe() {
       return inFlight;
     }
 
+    // What the cache key says is what gets loaded: `_options` can be a reactive object that changes
+    // while Stripe.js loads, e.g. to another connected account
+    const loadOptions: StripeConstructorOptions | undefined = JSON.parse(cacheKey)[1] ?? undefined;
+
     const load = (async () => {
       // Safety net — @stripe/stripe-js is an optional peer dependency
       let loadStripe: StripeJs["loadStripe"];
@@ -134,7 +138,7 @@ export function useClientStripe() {
       try {
         // markRaw: keeps the instance from being wrapped in a Vue proxy when it is put into
         // reactive state (a proxy is a different object than the one returned here)
-        const instance = await loadStripe(_key, _options);
+        const instance = await loadStripe(_key, loadOptions);
         return instance ? markRaw(instance) : null;
       } catch (error) {
         console.error("[@shooteger/nuxt-stripe] Failed to load Stripe client:", error);
