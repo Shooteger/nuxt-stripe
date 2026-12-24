@@ -61,13 +61,14 @@ export interface DeliveryResult {
 }
 
 type Answer = Extract<StripeDevtoolsMessage, { kind: 'signed' | 'answer' }>
+type Question = Exclude<StripeDevtoolsRequest, { kind: 'listen' }>
 // Not `Omit`, that would merge the union into one type
 type WithoutId<T> = T extends unknown ? Omit<T, 'v' | 'id'> : never
 
 export function createActions(options: {
   state: DevtoolsState
   setup: () => Setup
-  send: (message: StripeDevtoolsRequest) => void
+  send: (message: Question) => void
 }) {
   const { state, setup, send } = options
   const waiting = new Map<string, (answer: Answer) => void>()
@@ -78,7 +79,7 @@ export function createActions(options: {
   }
 
   /** Waits for the answer of the server. undefined = it did not answer in time */
-  async function ask(question: WithoutId<StripeDevtoolsRequest>, timeout = 5000): Promise<Answer | undefined> {
+  async function ask(question: WithoutId<Question>, timeout = 5000): Promise<Answer | undefined> {
     const id = randomUUID()
     const answer = await new Promise<Answer | undefined>((resolve) => {
       const timer = setTimeout(resolve, timeout)
@@ -86,7 +87,7 @@ export function createActions(options: {
         clearTimeout(timer)
         resolve(result)
       })
-      send({ ...question, v: 1, id } as StripeDevtoolsRequest)
+      send({ ...question, v: 1, id } as Question)
     })
     waiting.delete(id)
     return answer
@@ -154,7 +155,7 @@ export function createActions(options: {
     },
 
     /** Something that needs a test key and can contact Stripe */
-    async request(question: WithoutId<Exclude<StripeDevtoolsRequest, { kind: 'sign' }>>): Promise<Extract<Answer, { kind: 'answer' }>> {
+    async request(question: WithoutId<Exclude<Question, { kind: 'sign' }>>): Promise<Extract<Answer, { kind: 'answer' }>> {
       assertAllowed()
       const answer = await ask(question, 30_000)
       if (answer?.kind !== 'answer') throw new Error('The server did not answer within 30 seconds.')

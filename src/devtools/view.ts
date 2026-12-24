@@ -2,6 +2,7 @@ import { ERRORS } from '../runtime/errors'
 import type { StripeErrorCode } from '../runtime/errors'
 import type { StripeAccountStatus, StripeWebhookOutcome } from '../runtime/types'
 import type { Overview } from './agent'
+import type { CliListener, CliTrigger } from './cli'
 import { needsOnboarding } from './connect'
 import type { Connect } from './connect'
 import { requestWarnings } from './state'
@@ -19,6 +20,8 @@ interface Node {
 
 export interface PanelSpec {
   root: string
+  /** What the person has chosen. A value here is only the start, later changes stay in the browser */
+  state: Record<string, unknown>
   elements: Record<string, Omit<Node, 'children'> & { children: string[] }>
 }
 
@@ -30,6 +33,13 @@ export interface PanelData {
   requests: readonly RequestEntry[]
   accounts: readonly AccountEntry[]
   connect: Pick<Connect, 'busy' | 'error' | 'linkOf'>
+  cli: {
+    isInstalled: boolean
+    /** Without a status: stopped */
+    routes: ({ route: string } & Partial<CliListener>)[]
+    events: readonly string[]
+    lastTrigger: CliTrigger | undefined
+  }
   canReplay: (entry: WebhookEntry) => boolean
 }
 
@@ -134,7 +144,7 @@ function overviewTab({ overview, listen }: PanelData): Node {
       row(secrets.map(([name, value]) => badge(`${name}: ${value}`, value === 'set' ? 'success' : 'default'))),
       muted(secrets.some(([, value]) => value === 'set')
         ? 'A secret proves that an event really comes from Stripe.'
-        : 'Stripe signs every event with a secret. The command stripe listen prints the one for this computer, put it in your .env as NUXT_STRIPE_WEBHOOK_SECRETS_PLATFORM.'),
+        : 'Stripe signs every event with a secret. While stripe listen runs in the tab Stripe CLI, you need none. If you run it in your own terminal, it prints the one for this computer: put it in your .env as NUXT_STRIPE_WEBHOOK_SECRETS_PLATFORM.'),
     ]),
 
     card('Webhook routes', routes.length
@@ -168,7 +178,8 @@ function webhooksTab({ webhooks, overview, listen, canReplay }: PanelData): Node
       text('No webhooks yet', { variant: 'subheading' }),
       ...commands.length
         ? [
-            text(commands.length > 1 ? 'Run these commands, each in its own terminal. They send the events of your Stripe test account to this app:' : 'Run this command in a second terminal. It sends the events of your Stripe test account to this app:'),
+            text('Press Start in the tab Stripe CLI. It sends the events of your Stripe test account to this app.'),
+            text(commands.length > 1 ? 'Or run these commands, each in its own terminal:' : 'Or run this command in a second terminal:'),
             ...commands,
             muted('Then make a test payment, and the event shows up here with the result of your handler.'),
           ]
@@ -332,6 +343,65 @@ function connectTab({ accounts, connect: { busy, error, linkOf }, overview: { re
   ])
 }
 
+const LISTENING: Record<'stopped' | CliListener['status'], Color> = {
+  stopped: 'default',
+  starting: 'info',
+  listening: 'success',
+  failed: 'danger',
+}
+
+const TRIGGERED: Record<CliTrigger['status'], Color> = { running: 'info', done: 'success', failed: 'danger' }
+
+function cliTab({ cli, listen, accounts, overview: { readOnly } }: PanelData): Node {
+  if (readOnly) return column([text('Stripe CLI', { variant: 'subheading' }), text(`The Stripe CLI cannot be started here, because ${readOnly}.`)])
+
+  const { lastTrigger } = cli
+  return column([
+    ...cli.isInstalled
+      ? []
+      : [card('The Stripe CLI is not installed', [
+          text('It was not found in PATH. Install it and restart the dev server. It gets the test key of this app.'),
+          { type: 'Link', props: { href: 'https://docs.stripe.com/stripe-cli', label: 'Install the Stripe CLI', external: true } },
+        ])],
+
+    card('Receive events', [
+      text('Sends the events of your Stripe test account to this app. The app accepts them without a signing secret in your .env, as long as the command runs here.'),
+      ...cli.routes.length
+        ? cli.routes.map(({ route, status = 'stopped' as const, reason }) => column([
+            row([
+              text(route, { variant: 'code' }),
+              badge(status, LISTENING[status]),
+              status === 'starting' || status === 'listening'
+                ? button('Stop', 'cli-stop', { route })
+                : button('Start', 'cli-start', { route }, { disabled: !cli.isInstalled }),
+            ]),
+            ...reason ? [errorBlock(reason)] : [],
+            commandBlock(listen[route] ?? ''),
+          ]))
+        : [noRoutes()],
+    ]),
+
+    card('Create a test event', [
+      text('Runs stripe trigger. This creates real test data in your Stripe test account, and an event arrives only while one of the commands above is listening.'),
+      row([
+        { type: 'Select', props: { label: 'Event', native: true, options: cli.events.map(value => ({ value, label: value })), value: { $bindState: '/trigger/type' } } },
+        { type: 'Select', props: {
+          label: 'Account',
+          native: true,
+          options: [{ value: '', label: 'Your platform' }, ...accounts.slice(0, MAX_ROWS).map(({ id }) => ({ value: id, label: shorten(id, 32) }))],
+          value: { $bindState: '/trigger/account' },
+        } },
+        button('Create event', 'cli-trigger', { type: { $state: '/trigger/type' }, account: { $state: '/trigger/account' } }, {
+          disabled: !cli.isInstalled,
+          loading: lastTrigger?.status === 'running',
+        }),
+      ], { align: 'end' }),
+      ...lastTrigger ? [row([text(lastTrigger.type, { variant: 'code' }), badge(lastTrigger.status, TRIGGERED[lastTrigger.status])])] : [],
+      ...lastTrigger?.reason ? [errorBlock(lastTrigger.reason)] : [],
+    ]),
+  ], { gap: 16 })
+}
+
 // https://docs.stripe.com/testing
 const TEST_CARDS = [
   ['Payment succeeds', '4242 4242 4242 4242'],
@@ -356,7 +426,7 @@ const testCardsTab = (): Node => column([
 export function buildPanel(data: PanelData): PanelSpec {
   const failed = data.webhooks.filter(({ outcome }) => OUTCOMES[outcome] === 'danger').length
   const problems = data.overview.warnings.length
-
+  const listening = data.cli.routes.some(({ status }) => status === 'listening')
   const root: Node = {
     type: 'Tabs',
     props: {
@@ -365,11 +435,11 @@ export function buildPanel(data: PanelData): PanelSpec {
         { value: 'webhooks', label: 'Webhooks', ...failed ? { badge: `${failed} failed`, badgeVariant: 'danger' } : {} },
         { value: 'requests', label: 'Requests' },
         { value: 'connect', label: 'Connect' },
-
+        { value: 'cli', label: 'Stripe CLI', ...listening ? { badge: 'listening', badgeVariant: 'success' } : {} },
         { value: 'cards', label: 'Test cards' },
       ],
     },
-    children: [overviewTab(data), webhooksTab(data), requestsTab(data), connectTab(data), testCardsTab()].map(tab => column([tab], { padding: 8 })),
+    children: [overviewTab(data), webhooksTab(data), requestsTab(data), connectTab(data), cliTab(data), testCardsTab()].map(tab => column([tab], { padding: 8 })),
   }
 
   // The DevTools want a flat map
@@ -378,5 +448,5 @@ export function buildPanel(data: PanelData): PanelSpec {
     elements[id] = { ...node, children: children.map((child, index) => add(child, `${id}.${index}`)) }
     return id
   }
-  return { root: add(root, 'panel'), elements }
+  return { root: add(root, 'panel'), state: { trigger: { type: data.cli.events[0], account: '' } }, elements }
 }

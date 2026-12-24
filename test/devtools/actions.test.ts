@@ -72,7 +72,7 @@ describe('when events can only be read', () => {
 
     await expect(actions.replay(addWebhook())).rejects.toThrow('Not possible, because')
     await expect(actions.trigger({ type: 'invoice.paid' })).rejects.toThrow('Not possible, because')
-    await expect(actions.request({ kind: 'accounts', api: 'v1' })).rejects.toThrow('Not possible, because')
+    await expect(actions.request({ kind: 'key' })).rejects.toThrow('Not possible, because')
     expect(signed).toEqual([])
     expect(received).toEqual([])
   })

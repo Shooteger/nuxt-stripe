@@ -58,8 +58,14 @@ export interface RunningApp {
   stop: () => Promise<void>
 }
 
-async function waitForApp(url: string, running: ReturnType<typeof start>, timeout: number): Promise<RunningApp> {
-  const app: RunningApp = { url, log: () => running.log, stop: () => stop(running.child, running.exited) }
+async function waitForApp(url: string, running: ReturnType<typeof start>, timeout: number) {
+  const app = {
+    url,
+    log: () => running.log,
+    stop: () => stop(running.child, running.exited),
+    /** Like Ctrl+C or a process manager, and waits for the end */
+    end: (signal: 'SIGINT' | 'SIGTERM') => running.child.kill(signal) && running.exited,
+  }
   let exited = false
   void running.exited.then(() => exited = true)
   const deadline = Date.now() + timeout

@@ -1,0 +1,22 @@
+/** Common events that `stripe trigger` can create. `stripe trigger --help` has the full list */
+export const TRIGGER_EVENTS = [
+  'checkout.session.completed',
+  'checkout.session.async_payment_succeeded',
+  'checkout.session.async_payment_failed',
+  'payment_intent.succeeded',
+  'payment_intent.payment_failed',
+  'payment_intent.canceled',
+  'charge.succeeded',
+  'charge.failed',
+  'charge.refunded',
+  'charge.dispute.created',
+  'setup_intent.succeeded',
+  'customer.created',
+  'customer.subscription.created',
+  'customer.subscription.updated',
+  'customer.subscription.deleted',
+  'invoice.paid',
+  'invoice.payment_failed',
+  'account.updated',
+  'payout.created',
+]

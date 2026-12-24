@@ -43,6 +43,8 @@ interface Envelope {
   id: string
   type: string
   livemode: boolean
+  account?: unknown
+  context?: unknown
 }
 
 type VerifiedDelivery = Pick<StripeWebhookHook, 'id' | 'type' | 'account' | 'source' | 'livemode'>
@@ -139,7 +141,9 @@ async function handleDelivery<E extends StripeRequestEvent>(
   const { id, type, livemode } = envelope
   const owner = webhookAccount(envelope as unknown as StripeWebhookEvent)
   const account = 'account' in owner ? owner.account : undefined
-  delivery.event = { id, type, account, source: secret.name, livemode }
+  let source = secret.name
+  if (import.meta.dev && !source) source = listenSource(envelope, config, options.secrets)
+  delivery.event = { id, type, account, source, livemode }
   delivery.thin = envelope.object === 'v2.core.event'
   const stripeEvent = delivery.thin ? await parseThinEvent(platform, text, header, secret.value) : envelope
   delivery.body = text
@@ -157,12 +161,12 @@ async function handleDelivery<E extends StripeRequestEvent>(
   delivery.replay = mode === 'test' && !!devtoolsSink() && adapter.header(event, 'x-nuxt-stripe-replay') === '1'
 
   const claim: StripeEventClaim = {
-    key: `${secret.name}:${id}${delivery.thin ? ':thin' : ''}`,
+    key: `${source}:${id}${delivery.thin ? ':thin' : ''}`,
     token: crypto.randomUUID(),
     id,
     type,
     account,
-    source: secret.name,
+    source,
     livemode,
   }
   let store: StripeEventStore | undefined
@@ -180,7 +184,7 @@ async function handleDelivery<E extends StripeRequestEvent>(
   }
 
   try {
-    await handlers[type](stripeEvent, createContext(adapter, event, platform, owner, secret.name, livemode))
+    await handlers[type](stripeEvent, createContext(adapter, event, platform, owner, source, livemode))
   }
   catch (error) {
     try {
@@ -209,6 +213,14 @@ interface NamedSecret {
   value: string
 }
 
+const configuredNames = ({ webhookSecrets = {} }: PrivateStripeConfig) =>
+  Object.keys(webhookSecrets).filter(name => String(webhookSecrets[name] ?? '').trim())
+
+/** The name that the event would have in production, where each endpoint has its own secret */
+function listenSource(event: Envelope, config: PrivateStripeConfig, names: readonly string[] = configuredNames(config)): string {
+  return devtoolsSink()!.listen!.source(event, names.length ? names : ['platform', 'connect'])
+}
+
 const UNUSABLE = 'empty or not a signing secret'
 const warnedSecrets = new Set<string>()
 
@@ -217,11 +229,12 @@ const warnedSecrets = new Set<string>()
  * everybody, and some versions of the SDK accept a signature that was made with an empty secret. No
  * secret is an error, never "accept everything".
  */
-function usableSecrets({ webhookSecrets = {} }: PrivateStripeConfig, names: readonly string[] | undefined): NamedSecret[] {
+function usableSecrets(config: PrivateStripeConfig, names: readonly string[] | undefined): NamedSecret[] {
+  const { webhookSecrets = {} } = config
   const missing = names?.filter(name => !Object.hasOwn(webhookSecrets, name))
   if (missing?.length) throw new NuxtStripeError('NUXT_STRIPE_E010', { 'not in `webhookSecrets`': missing.join(', ') })
 
-  const accepted = names ?? Object.keys(webhookSecrets).filter(name => String(webhookSecrets[name] ?? '').trim())
+  const accepted = names ?? configuredNames(config)
   const secrets: NamedSecret[] = []
   const unusable: string[] = []
   for (const name of accepted) {
@@ -230,6 +243,11 @@ function usableSecrets({ webhookSecrets = {} }: PrivateStripeConfig, names: read
     else unusable.push(name)
   }
   if (!names && secrets.length > 1) throw new NuxtStripeError('NUXT_STRIPE_E010', { 'more than one is set': secrets.map(({ name }) => name).join(', ') })
+  if (import.meta.dev) {
+    // While `stripe listen` runs in the DevTools, the developer does not have to set one. It has no name
+    const listenSecrets = devtoolsSink()?.listen?.secrets() ?? []
+    if (listenSecrets.length) return [...listenSecrets.map(value => ({ name: '', value })), ...secrets]
+  }
   if (!secrets.length) throw new NuxtStripeError('NUXT_STRIPE_E010', unusable.length ? { [UNUSABLE]: unusable.join(', ') } : undefined)
 
   for (const name of unusable) {

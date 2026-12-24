@@ -11,15 +11,16 @@ const overview: Overview = {
   versions: {},
   apiVersion: undefined,
   webhookSecrets: { platform: 'set' },
-  routes: [{ route: '/api/webhook', method: 'post', file: 'server/api/webhook.post.ts', exact: true, isolated: true }],
+  routes: [{ route: '/api/webhook', method: 'post', file: 'server/api/webhook.post.ts', exact: true, isolated: true, stripeCli: 'stopped' }],
   warnings: [],
   readOnly: undefined,
 }
 
 const connect: PanelData['connect'] = { busy: new Set(), error: undefined, linkOf: () => undefined }
+const cli: PanelData['cli'] = { isInstalled: true, routes: [{ route: '/api/webhook' }], events: ['invoice.paid'], lastTrigger: undefined }
 
 function build(data: Partial<PanelData> = {}) {
-  const { elements } = buildPanel({ overview, listen: { '/api/webhook': 'stripe listen' }, webhooks: [], requests: [], accounts: [], connect, canReplay: () => true, ...data })
+  const { elements } = buildPanel({ overview, listen: { '/api/webhook': 'stripe listen' }, webhooks: [], requests: [], accounts: [], connect, cli, canReplay: () => true, ...data })
   const all = Object.values(elements)
   return {
     elements,
@@ -53,10 +54,11 @@ describe('buildPanel', () => {
     const error = `${'word '.repeat(30)}${'x'.repeat(120)}`
     const { code } = build({ listen: { '/api/webhook': command }, webhooks: webhooks({ outcome: 'failed', status: 500, code: 'NUXT_STRIPE_E015', error }) })
 
-    expect(code).toHaveLength(2)
+    expect(code).toHaveLength(3)
     for (const line of code.flatMap(block => block.split('\n'))) expect(line.length).toBeLessThanOrEqual(70)
     // What a shell does with a backslash at the end of a line
     expect(code[0]!.replaceAll('\\\n', '').replace(/ +/g, ' ')).toBe(command)
+    expect(code[2]).toBe(code[0])
     expect(code[1]!.replace(/\s/g, '')).toBe(error.replace(/\s/g, ''))
   })
 
@@ -110,5 +112,13 @@ describe('buildPanel', () => {
 
     expect(actions).toEqual([])
     expect(links).not.toContain('/link')
+  })
+
+  it('has a stop button while the Stripe CLI starts or listens, and no start button without it', () => {
+    const routes = [{ route: '/a', status: 'starting' }, { route: '/b', status: 'listening' }, { route: '/c', status: 'failed', reason: 'x' }] as const
+    expect(build({ cli: { ...cli, routes: [...routes] } }).actions).toEqual(expect.arrayContaining(['cli-stop', 'cli-stop', 'cli-start']))
+
+    const { buttons } = build({ cli: { ...cli, isInstalled: false } })
+    expect(buttons.filter(({ on }) => on!.press.action.startsWith('nuxt-stripe:cli')).map(({ props }) => props.disabled)).toEqual([true, true])
   })
 })

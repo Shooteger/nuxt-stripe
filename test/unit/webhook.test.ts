@@ -629,6 +629,46 @@ describe.each(variants)('defineStripeWebhook ($variant)', ({ send, sendChunks, r
       await replay({ store, on: { [TYPE]: vi.fn() } }, snapshotEvent({ livemode }))
       expect(names()).toEqual(['claim', 'complete'])
     })
+
+    describe('while a stripe listen of the panel runs', () => {
+      const CLI = 'whsec_cli'
+      let secrets: string[]
+
+      beforeEach(() => {
+        secrets = [CLI]
+        // The names of the real one, see test/devtools/channel.test.ts
+        const source = ({ account }: { account?: unknown }, names: string[]) => names.find(name => name === (account ? 'connect' : 'platform')) ?? names[0]
+        Object.assign((globalThis as Record<symbol, object>)[symbol]!, { listen: { secrets: () => secrets, source } })
+      })
+
+      it('needs no secret in the config, and refuses the same event after the end of the command', async () => {
+        setConfig({ webhookSecrets: { platform: '', connect: '' } })
+        const handler = vi.fn()
+        const options: Options = { secrets: ['platform'], on: { [TYPE]: handler } }
+        expect(await deliver(options, undefined, { secret: CLI })).toMatchObject({ status: 200 })
+        expect(messages.at(-1)).toMatchObject({ source: 'platform', outcome: 'handled' })
+
+        secrets = []
+        expect(await deliver(options, undefined, { secret: CLI })).toMatchObject({ status: 500, body: { code: 'NUXT_STRIPE_E010' } })
+        expect(handler).toHaveBeenCalledTimes(1)
+      })
+
+      it('refuses every other secret', async () => {
+        expect(await deliver({ on: {} }, undefined, { secret: 'whsec_other' })).toMatchObject({ status: 400 })
+      })
+
+      // One secret signs all events of the CLI. In production, each endpoint has its own
+      it('names the source by the event, so that keys in the store are the ones of production', async () => {
+        const { store, calls } = memoryStore()
+        const sources: string[] = []
+        const options: Options = { secrets: ['platform', 'connect'], store, on: { [TYPE]: (_event, { source }) => void sources.push(source) } }
+        await deliver(options, snapshotEvent({ id: 'evt_1' }), { secret: CLI })
+        await deliver(options, snapshotEvent({ id: 'evt_2', account: 'acct_1' }), { secret: CLI })
+
+        expect(sources).toEqual(['platform', 'connect'])
+        expect(calls.filter(([name]) => name === 'claim').map(([, { key }]) => key)).toEqual(['platform:evt_1', 'connect:evt_2'])
+      })
+    })
   })
 
   it('logs what anybody can cause once per minute', async () => {

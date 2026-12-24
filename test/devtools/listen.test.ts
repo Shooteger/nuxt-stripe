@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { listenCommand } from '../../src/devtools/listen'
+import { listenArgs } from '../../src/devtools/listen'
 
 const dir = mkdtempSync(join(tmpdir(), 'nuxt-stripe-listen-'))
 afterAll(() => rmSync(dir, { recursive: true }))
@@ -10,10 +10,10 @@ afterAll(() => rmSync(dir, { recursive: true }))
 function command(options: string, url = 'http://localhost:3000/api/webhook') {
   const file = join(dir, 'webhook.post.ts')
   writeFileSync(file, `export default defineStripeWebhook(${options})`)
-  return listenCommand(file, url)
+  return `stripe ${listenArgs(file, url).join(' ')}`
 }
 
-describe('listenCommand', () => {
+describe('listenArgs', () => {
   it('only asks for the events that have a handler', () => {
     expect(command(`{ on: {
       // 'charge.failed': old,

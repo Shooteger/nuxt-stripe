@@ -8,7 +8,7 @@ import type { Nuxt } from '@nuxt/schema'
 import { version } from '../../package.json'
 import { stripeMessage } from '../runtime/errors'
 import type { StripeErrorCode, StripeWarning } from '../runtime/errors'
-import type { StripeDevtoolsMessage } from '../runtime/server/devtools'
+import type { StripeDevtoolsMessage, StripeDevtoolsRequest } from '../runtime/server/devtools'
 import { modeMismatch } from '../runtime/utils/keys'
 import { findWebhookRoutes } from '../webhook-routes'
 import type { StripeWebhookRoute } from '../webhook-routes'
@@ -16,9 +16,11 @@ import { createActions, readOnlyReason, replayRoute, routePath } from './actions
 import type { Setup } from './actions'
 import { registerAgentTools } from './agent'
 import type { AgentHost, Overview } from './agent'
+import { createCli, findCli } from './cli'
 import { createConnect, LINK_PATH } from './connect'
-import { listenCommand } from './listen'
+import { handledTypes, listenArgs } from './listen'
 import { createState } from './state'
+import { TRIGGER_EVENTS } from './trigger-events'
 import { buildPanel } from './view'
 import type { PanelSpec } from './view'
 
@@ -61,12 +63,36 @@ export function setupDevtools(
 
   const connect = createConnect({ state, actions, appUrl: () => origin() + routePath(nuxt.options.app, '/'), onChange: () => refresh() })
 
-  nuxt.hook('close', () => channel.close())
+  const cli = createCli({
+    assertAllowed: actions.assertAllowed,
+    key: async () => (await actions.request({ kind: 'key' })).key ?? '',
+    routes: () => Object.fromEntries(routes.filter(({ exact }) => exact).map(route => [route.route, argsOf(route)])),
+    events: triggerEvents,
+    accounts: () => state.accounts.map(({ id }) => id),
+    onChange: () => refresh(),
+    onSecrets: secrets => channel.postMessage({ v: 1, kind: 'listen', secrets } satisfies StripeDevtoolsRequest),
+  })
+
+  nuxt.hook('close', () => {
+    cli.stopAll()
+    channel.close()
+  })
 
   channel.onmessage = (event) => {
     const message = (event as { data: StripeDevtoolsMessage }).data
     state.add(message)
     actions.onMessage(message)
+    // The server starts again after every change of its code, and has forgotten the secrets
+    if (message.kind === 'config') {
+      if (message.mode === 'test') channel.postMessage({ v: 1, kind: 'listen', secrets: cli.secrets() } satisfies StripeDevtoolsRequest)
+      else cli.stopAll()
+    }
+  }
+
+  // The types the app handles first
+  function triggerEvents(): string[] {
+    const handled = routes.flatMap(({ file }) => handledTypes(file) ?? []).filter(type => /^[\w.[\]]+$/.test(type))
+    return [...new Set([...handled, ...TRIGGER_EVENTS])]
   }
 
   function setup(): Setup {
@@ -108,7 +134,11 @@ export function setupDevtools(
       versions: { ...versions, stripe: report?.stripeVersion },
       apiVersion: report?.apiVersion,
       webhookSecrets: Object.fromEntries(Object.keys(webhookSecrets).map(name => [name, report?.secretNames.includes(name) ? 'set' : 'missing'])),
-      routes: routes.map(route => ({ ...route, file: relative(nuxt.options.rootDir, route.file) })),
+      routes: routes.map(route => ({
+        ...route,
+        file: relative(nuxt.options.rootDir, route.file),
+        stripeCli: cli.listener(route.route)?.status ?? 'stopped',
+      })),
       warnings: found,
       readOnly: readOnlyReason(state, setup()),
     }
@@ -119,7 +149,8 @@ export function setupDevtools(
     return `${https ? 'https' : 'http'}://localhost:${address?.port ?? nuxt.options.devServer.port}`
   }
 
-  const commands = () => Object.fromEntries(routes.map(({ file, route }) => [route, listenCommand(file, origin() + routePath(nuxt.options.app, route))]))
+  const argsOf = ({ file, route }: StripeWebhookRoute) => listenArgs(file, origin() + routePath(nuxt.options.app, route))
+  const commands = () => Object.fromEntries(routes.map(route => [route.route, `stripe ${argsOf(route).join(' ')}`]))
 
   nuxt.hook('modules:done', async () => {
     routes = await findWebhookRoutes(nuxt)
@@ -149,6 +180,12 @@ export function setupDevtools(
         requests: state.requests,
         accounts: state.accounts,
         connect,
+        cli: {
+          isInstalled: !!findCli(),
+          routes: routes.filter(({ exact }) => exact).map(({ route }) => ({ route, ...cli.listener(route) })),
+          events: triggerEvents(),
+          lastTrigger: cli.lastTrigger,
+        },
         canReplay: entry => !data.readOnly && state.body(entry.key) !== undefined && !!replayRoute(current, entry),
       })
     }
@@ -159,6 +196,9 @@ export function setupDevtools(
       'load-accounts': ({ api }) => connect.loadAccounts(api),
       'load-account': ({ id }) => connect.loadAccount(id),
       'create-link': ({ id }) => connect.createLink(id),
+      'cli-start': ({ route }) => cli.start(route),
+      'cli-stop': ({ route }) => cli.stop(route),
+      'cli-trigger': input => cli.trigger(input),
     }
     for (const [name, handler] of Object.entries(clicks)) {
       ctx.rpc.register({ name: `nuxt-stripe:${name}`, type: 'action', handler: async (input) => {

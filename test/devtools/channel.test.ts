@@ -2,6 +2,7 @@ import { BroadcastChannel } from 'node:worker_threads'
 import Stripe from 'stripe'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ServerAdapter } from '../../src/runtime/server/adapter'
+import type { DevtoolsSink } from '../../src/runtime/server/core'
 import { setupDevtoolsChannel } from '../../src/runtime/server/devtools'
 import type { StripeDevtoolsMessage } from '../../src/runtime/server/devtools'
 import { startStripeServer } from '../utils/stripeServer'
@@ -12,16 +13,16 @@ const EVENT = '{"id":"evt_1","object":"event","livemode":false}'
 
 let channel: BroadcastChannel
 const messages: StripeDevtoolsMessage[] = []
-const sink = () => (globalThis as Record<symbol, unknown>)[Symbol.for('@shooteger/nuxt-stripe:devtools')] as ((message: object) => void) | undefined
+const sink = () => (globalThis as Record<symbol, unknown>)[Symbol.for('@shooteger/nuxt-stripe:devtools')] as DevtoolsSink | undefined
 const api = await startStripeServer()
 
-async function start(secretKey: string) {
+async function start(secretKey: string, webhookSecrets: Record<string, string> = SECRETS) {
   const name = `test:${Math.random()}`
   vi.stubEnv('__NUXT_STRIPE_DEVTOOLS__', name)
   messages.length = 0
   channel = new BroadcastChannel(name)
   channel.onmessage = event => messages.push((event as { data: StripeDevtoolsMessage }).data)
-  await setupDevtoolsChannel({ config: () => ({ stripe: { secretKey, webhookSecrets: SECRETS, options: api.options }, public: {} }), callHookSync: () => {}, callHook: async () => {} } as unknown as ServerAdapter)
+  await setupDevtoolsChannel({ config: () => ({ stripe: { secretKey, webhookSecrets, options: api.options }, public: {} }), callHookSync: () => {}, callHook: async () => {} } as unknown as ServerAdapter)
 }
 
 async function receive<K extends StripeDevtoolsMessage['kind']>(kind: K) {
@@ -102,16 +103,41 @@ describe('setupDevtoolsChannel', () => {
     expect(JSON.stringify(await receive('webhook'))).not.toContain('private')
   })
 
+  it('signs with the secrets of the Stripe CLI while it runs', async () => {
+    await start(TEST_KEY, {})
+    channel.postMessage({ v: 1, kind: 'listen', secrets: ['whsec_cli'] })
+    const header = (await sign(EVENT))!['stripe-signature']!
+    expect(Stripe.webhooks.constructEvent(EVENT, header, 'whsec_cli').id).toBe('evt_1')
+    expect(sink()!.listen!.secrets()).toEqual(['whsec_cli'])
+
+    messages.length = 0
+    channel.postMessage({ v: 1, kind: 'listen', secrets: [] })
+    expect(await sign(EVENT)).toBeUndefined()
+    expect(sink()!.listen!.secrets()).toEqual([])
+  })
+
+  it('names the endpoint that an event of the Stripe CLI would have in production', async () => {
+    await start(TEST_KEY)
+    const { source } = sink()!.listen!
+
+    expect(source({}, ['connect', 'platform'])).toBe('platform')
+    expect(source({ account: 'acct_1' }, ['platform', 'connect'])).toBe('connect')
+    expect(source({ context: 'acct_1' }, ['platform', 'connect'])).toBe('connect')
+    expect(source({ account: 'acct_1' }, ['billing'])).toBe('billing')
+  })
+
   it.each([
     ['a live key', 'sk_live_abcdefghijklmnopqrstuvwx'],
     ['a key in an unknown format', 'mk_1234'],
-  ])('does not ask Stripe with %s', async (_, key) => {
+  ])('gives nothing away and does not ask Stripe with %s', async (_, key) => {
     await start(key)
-    for (const question of [{ kind: 'accounts', api: 'v1' }, { kind: 'onboarding', account: 'acct_1', url: 'http://localhost/' }]) {
+    channel.postMessage({ v: 1, kind: 'listen', secrets: ['whsec_cli'] })
+    for (const question of [{ kind: 'key' }, { kind: 'accounts', api: 'v1' }, { kind: 'onboarding', account: 'acct_1', url: 'http://localhost/' }]) {
       messages.length = 0
       expect(await ask(question)).toEqual({ v: 1, kind: 'answer', id: '1', error: 'The server does not use a test key.' })
     }
 
+    expect(sink()!.listen!.secrets()).toEqual([])
     expect(api.requests).toEqual([])
   })
 

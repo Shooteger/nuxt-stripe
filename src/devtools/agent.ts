@@ -1,6 +1,7 @@
 import type { StripeWarning } from '../runtime/errors'
 import type { StripeWebhookRoute } from '../webhook-routes'
 import type { DevtoolsActions } from './actions'
+import type { CliListener } from './cli'
 import { requestWarnings } from './state'
 import type { DevtoolsState } from './state'
 
@@ -23,7 +24,8 @@ export interface Overview {
   versions: Record<string, string | undefined>
   apiVersion: string | undefined
   webhookSecrets: Record<string, 'set' | 'missing'>
-  routes: StripeWebhookRoute[]
+  /** `stripeCli`: whether a `stripe listen` of the panel sends events to the route */
+  routes: (StripeWebhookRoute & { stripeCli: 'stopped' | CliListener['status'] })[]
   warnings: readonly StripeWarning[]
   /** undefined = replay and `trigger` are possible */
   readOnly: string | undefined
@@ -44,14 +46,14 @@ export function registerAgentTools(host: AgentHost, state: DevtoolsState, action
   host.registerTool({
     id: 'nuxt-stripe:config',
     title: 'Stripe config',
-    description: 'Shows how Stripe is set up in this Nuxt app: key mode, versions, which webhook secrets are set, the webhook routes and the open warnings with their fix. Contains no keys.',
+    description: 'Shows how Stripe is set up in this Nuxt app: key mode, versions, which webhook secrets are set, the webhook routes, whether the panel runs the Stripe CLI for them, and the open warnings with their fix. Contains no keys.',
     safety: 'read',
     inputSchema: { type: 'object', properties: {} },
     handler: () => {
       const { routes, readOnly, maskedKeys: _maskedKeys, ...rest } = overview()
       return {
         ...rest,
-        routes: routes.map(({ route, method, file, exact }) => ({ route, method, file, exact })),
+        routes: routes.map(({ route, method, file, exact, stripeCli }) => ({ route, method, file, exact, stripeCli })),
         trigger: readOnly ? `not possible, because ${readOnly}` : 'possible',
       }
     },

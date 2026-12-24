@@ -280,6 +280,11 @@ async function checkBuild(output, host, cwd) {
   assert(!output.includes('NUXT_STRIPE_'), 'the build has a warning of this module', tail(output))
 
   let prerendered = false
+  for (const path of await listFiles(join(cwd, '.output/server'))) {
+    if (path.includes('node_modules') || !/\.m?js$/.test(path)) continue
+    assert(!/listenSecrets|BroadcastChannel/.test(await readFile(path, 'utf8')), `code of the DevTools is in the build: ${path}`)
+  }
+
   for (const path of await listFiles(join(cwd, '.output/public'))) {
     const content = await readFile(path, 'latin1')
     assert(!content.includes('sk_test_build'), `the secret key is in the public file ${path}`)

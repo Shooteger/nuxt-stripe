@@ -1,11 +1,12 @@
 import { spawn } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
-import { readFileSync, readdirSync } from 'node:fs'
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { mockStripeEvent, signStripeEvent } from '../../src/test-utils'
 
 const root = fileURLToPath(new URL('../..', import.meta.url))
 const fixture = fileURLToPath(new URL('fixture', import.meta.url))
@@ -15,9 +16,11 @@ const LIVE_KEY = 'sk_live_abcdefghijklmnopqrstuvwx'
 let child: ChildProcess | undefined
 let output = ''
 
-function nuxi(args: string[], env: Record<string, string> = {}) {
+const nuxi = (args: string[], env?: Record<string, string>) => run([join(root, 'node_modules/nuxt/bin/nuxt.mjs'), ...args], env)
+
+function run(args: string[], env: Record<string, string> = {}) {
   output = ''
-  child = spawn(process.execPath, [join(root, 'node_modules/nuxt/bin/nuxt.mjs'), ...args], {
+  child = spawn(process.execPath, args, {
     cwd: root,
     // Its own group, because the dev server has child processes
     detached: true,
@@ -111,6 +114,16 @@ describe('DevTools', { timeout: 90_000 }, () => {
     const files = readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter(file => /\.(?:m?js|map|json|html)$/.test(file) && !file.includes('node_modules'))
     const content = files.map(file => readFileSync(join(dir, file), 'utf8')).join('\n')
     expect(content).toContain('stripe')
-    expect(content).not.toMatch(/__NUXT_STRIPE_DEVTOOLS__|BroadcastChannel|setupDevtoolsChannel/)
+    expect(content).not.toMatch(/__NUXT_STRIPE_DEVTOOLS__|BroadcastChannel|setupDevtoolsChannel|listenSecrets|listenSource/)
+
+    // Even with a secret of the Stripe CLI in the place where the dev server has it
+    const preload = join(dir, 'cli-secret.cjs')
+    writeFileSync(preload, `globalThis[Symbol.for('@shooteger/nuxt-stripe:devtools')] = Object.assign(() => {}, { listen: { secrets: () => ['whsec_cli'], source: () => 'platform' } })`)
+    const port = String(await freePort())
+    const url = `http://127.0.0.1:${port}/api/stripe/webhook`
+    void run(['--require', preload, join(dir, 'server/index.mjs')], { NITRO_HOST: '127.0.0.1', NITRO_PORT: port, NUXT_STRIPE_SECRET_KEY: TEST_KEY, NUXT_STRIPE_WEBHOOK_SECRETS_PLATFORM: 'whsec_platform_secret' })
+    const send = async (secret: string) => (await fetch(url, { method: 'POST', ...await signStripeEvent(mockStripeEvent('invoice.paid'), secret) })).status
+    await vi.waitFor(async () => expect(await send('whsec_platform_secret')).toBe(200), { timeout: 20_000, interval: 100 })
+    expect(await send('whsec_cli')).toBe(400)
   })
 })

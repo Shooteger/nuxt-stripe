@@ -16,9 +16,21 @@ export interface PrivateStripeConfig {
   webhookSecrets?: Record<string, unknown>
 }
 
+/** For the events of a `stripe listen` that runs in the DevTools. The CLI signs all of them with one secret */
+export interface DevtoolsListen {
+  secrets(): string[]
+  /** The name that the secret of the event would have without the CLI. `names` are the ones the route accepts */
+  source(event: { account?: unknown, context?: unknown }, names: readonly string[]): string
+}
+
+export interface DevtoolsSink {
+  (message: object): void
+  listen?: DevtoolsListen
+}
+
 /** Where the DevTools listen. Only the dev server sets it */
-export function devtoolsSink(): ((message: object) => void) | undefined {
-  return (globalThis as Record<symbol, unknown>)[Symbol.for('@shooteger/nuxt-stripe:devtools')] as ReturnType<typeof devtoolsSink>
+export function devtoolsSink(): DevtoolsSink | undefined {
+  return (globalThis as Record<symbol, unknown>)[Symbol.for('@shooteger/nuxt-stripe:devtools')] as DevtoolsSink | undefined
 }
 
 type Hook = (payload: unknown) => unknown

@@ -58,7 +58,9 @@ The [Stripe CLI](https://docs.stripe.com/stripe-cli) forwards events to your dev
 stripe listen --events payment_intent.succeeded --forward-to localhost:3000/api/webhooks/stripe
 ```
 
-Use the secret that the command prints. `--forward-connect-to` forwards the events of connected accounts.
+Use the secret that the command prints. Or press Start in the [DevTools panel](./devtools.md#stripe-cli): it runs the command for you, and you do not need the secret.
+
+`--forward-connect-to` forwards the events of connected accounts.
 
 Do not open your dev server to the internet with a tunnel for this, `stripe listen` does not need one. To send events without a Stripe account, see [Testing](./testing.md).
 

@@ -7,6 +7,7 @@ import { isWebhookSecret, isWrongSecretKey, keyMode } from '../utils/keys'
 import { redactSecrets } from '../utils/secretKey'
 import type { ServerAdapter } from './adapter'
 import { onboardingLink } from './connect'
+import type { DevtoolsListen, DevtoolsSink } from './core'
 import { readAccounts } from './devtools-accounts'
 import type { StripeAccountApi, StripeAccountReport } from './devtools-accounts'
 
@@ -31,14 +32,18 @@ export type StripeDevtoolsMessage =
   | { v: 1, kind: 'webhook', at: number, path: string, replay: boolean, thin: boolean, code?: StripeErrorCode, error?: string, body?: string } & StripeWebhookHook
   // No headers = refused
   | { v: 1, kind: 'signed', id: string, headers?: Record<string, string> }
-  // Never shown or stored: `link` is secret
-  | { v: 1, kind: 'answer', id: string, error?: string, accounts?: StripeAccountReport[], link?: { url: string, expiresAt: number } }
+  // Never shown or stored: `key` and `link` are secret
+  | { v: 1, kind: 'answer', id: string, error?: string, key?: string, accounts?: StripeAccountReport[], link?: { url: string, expiresAt: number } }
 
 export type StripeDevtoolsSignRequest = { v: 1, kind: 'sign', id: string, body: string, source?: string }
 
 /** DevTools to server */
 export type StripeDevtoolsRequest =
   | StripeDevtoolsSignRequest
+  /** The key for the Stripe CLI */
+  | { v: 1, kind: 'key', id: string }
+  /** The signing secrets of all running `stripe listen` processes, an empty list when none is left */
+  | { v: 1, kind: 'listen', secrets: string[] }
   | { v: 1, kind: 'accounts', id: string, api: StripeAccountApi, account?: string }
   | { v: 1, kind: 'onboarding', id: string, account: string, url: string }
 
@@ -98,10 +103,10 @@ export async function setupDevtoolsChannel(adapter: ServerAdapter): Promise<void
     const { mode, secrets } = read()
     if (mode !== 'test' || JSON.parse(body).livemode !== false) return undefined
 
+    const own = secrets.filter(([name]) => source === undefined || name === source).map(([, secret]) => secret)
     const timestamp = Math.floor(Date.now() / 1000)
-    const signatures = await Promise.all(secrets
-      .filter(([name]) => source === undefined || name === source)
-      .map(async ([, secret]) => {
+    const signatures = await Promise.all([...own, ...listenSecrets]
+      .map(async (secret) => {
         const header = await Stripe.webhooks.generateTestHeaderStringAsync({ payload: body, secret, timestamp })
         return header.slice(header.indexOf('v1='))
       }))
@@ -109,11 +114,12 @@ export async function setupDevtoolsChannel(adapter: ServerAdapter): Promise<void
   }
 
   /** Only with a test key. The errors of Stripe can contain a part of the key */
-  async function answer(message: Exclude<StripeDevtoolsRequest, StripeDevtoolsSignRequest>): Promise<void> {
-    const { mode } = read()
+  async function answer(message: Exclude<StripeDevtoolsRequest, { kind: 'sign' | 'listen' }>): Promise<void> {
+    const { mode, secretKey } = read()
     const reply = (fields: object) => send({ v: 1, kind: 'answer', id: message.id, ...fields })
     if (mode !== 'test') return reply({ error: 'The server does not use a test key.' })
     try {
+      if (message.kind === 'key') return reply({ key: secretKey!.trim() })
       if (message.kind === 'accounts') return reply({ accounts: await ownCall.run(true, () => readAccounts(adapter, message.api, message.account)) })
       const { account, url } = message
       const link = await ownCall.run(true, () => onboardingLink(adapter, undefined, { account, returnUrl: url, refreshUrl: url }))
@@ -124,9 +130,14 @@ export async function setupDevtoolsChannel(adapter: ServerAdapter): Promise<void
     }
   }
 
+  let listenSecrets: string[] = []
+
   channel.onmessage = async (event) => {
     const message = (event as { data: StripeDevtoolsRequest }).data
-    if (message.kind === 'sign') {
+    if (message.kind === 'listen') {
+      listenSecrets = message.secrets
+    }
+    else if (message.kind === 'sign') {
       const headers = await sign(message.body, message.source).catch(() => undefined)
       send({ v: 1, kind: 'signed', id: message.id, headers })
     }
@@ -135,7 +146,15 @@ export async function setupDevtoolsChannel(adapter: ServerAdapter): Promise<void
     }
   }
 
-  ;(globalThis as Record<symbol, unknown>)[SINK] = (message: StripeDevtoolsMessage) => {
+  const listen: DevtoolsListen = {
+    secrets: () => read().mode === 'test' ? listenSecrets : [],
+    source({ account, context }, names) {
+      const source = account || context ? 'connect' : 'platform'
+      return names.includes(source) ? source : names[0]!
+    },
+  }
+
+  const sink = (message: StripeDevtoolsMessage) => {
     // Bodies and error texts can contain personal data, real ones stay in this process. An invalid
     // delivery has no body either: anybody can send one
     if (message.kind === 'webhook' && (message.outcome === 'invalid' || read().mode !== 'test')) {
@@ -149,6 +168,7 @@ export async function setupDevtoolsChannel(adapter: ServerAdapter): Promise<void
       send(message)
     }
   }
+  ;(globalThis as Record<symbol, unknown>)[SINK] = Object.assign(sink, { listen }) as DevtoolsSink
 
   const { mode, secrets, secretKey, publishableKey, apiVersion } = read()
   send({

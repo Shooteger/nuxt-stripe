@@ -23,25 +23,34 @@ function objectKeys(source: string, code: string, start: number): string[] | und
   return undefined
 }
 
-/** The command that sends events of Stripe to a local webhook route */
-export function listenCommand(file: string, url: string): string {
-  let source = ''
+function read(file: string): string {
   try {
-    source = readFileSync(file, 'utf8')
+    return readFileSync(file, 'utf8')
   }
   catch {
     // Without the file the command is less specific, but still right
+    return ''
   }
+}
+
+/** The event types that a webhook route has a handler for, undefined when its file does not say it */
+export function handledTypes(file: string, source = read(file)): string[] | undefined {
   // Same length as the source, with strings and comments blanked out
   const code = stripLiteral(source)
   const on = /\bon\s*:\s*\{/.exec(code)
-  const types = on ? objectKeys(source, code, on.index + on[0].length - 1) : undefined
+  return on ? objectKeys(source, code, on.index + on[0].length - 1) : undefined
+}
+
+/** The arguments of the Stripe CLI for sending events to a local webhook route */
+export function listenArgs(file: string, url: string): string[] {
+  const source = read(file)
+  const types = handledTypes(file, source)
 
   // Thin events have a version in front, and Stripe sends both formats separately
   const snapshots = types?.filter(type => /^(?!v\d\.)[\w.]+$/.test(type))
-  const events = snapshots?.length ? `--events ${snapshots.join(',')}` : types?.length ? '--all-thin' : '--all-snapshot'
+  const events = snapshots?.length ? ['--events', snapshots.join(',')] : [types?.length ? '--all-thin' : '--all-snapshot']
 
   const secrets = /\bsecrets\s*:\s*\[([^\]]*)\]/.exec(source)?.[1]
   const target = secrets && /^['"]connect['"],?$/.test(secrets.trim()) ? '--forward-connect-to' : '--forward-to'
-  return `stripe listen ${events} ${target} ${url}${url.startsWith('https:') ? ' --skip-verify' : ''}`
+  return ['listen', ...events, target, url, ...url.startsWith('https:') ? ['--skip-verify'] : []]
 }
