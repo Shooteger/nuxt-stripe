@@ -58,7 +58,7 @@ jobs:
       - run: pnpm run test:types
       # `prepack` builds the module. The matrix runs on this file, and exactly this file is published
       - run: pnpm pack --pack-destination package
-      - run: pnpm run test:matrix nuxt-3.21.0 nuxt-3 nuxt-4 nuxt-4-nitro-3 --tarball package/*.tgz
+      - run: pnpm run test:matrix nuxt-3.21.0 nuxt-3 nuxt-4 nuxt-4-without-stripe-js nuxt-4-nitro-3 --tarball package/*.tgz
       - uses: actions/upload-artifact@v6
         with:
           name: package

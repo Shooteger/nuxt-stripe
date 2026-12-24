@@ -30,15 +30,19 @@ const nuxt5 = { 'nuxt': '5x', 'vue': '^3.5.0', 'vue-router': '^5.5.1' }
  * - `portable`: the host has `nuxt/server` (Nuxt 4.6+), so a handler written with it is tested too
  * - `guard`: what a secret key in the public config does. `exit` stops the server at startup,
  *   `block` only answers pages with an error (@nuxt/kit 4.7 skips Nitro plugins on that host)
+ * - `stripe`: other versions of the Stripe packages. `undefined` leaves one out
  * - `workers`: also build for Cloudflare Workers and run that in workerd. Nitro 2 has no environment
  *   at startup there
  * - `diagnostics`: Nuxt warnings that may name this module. Everything else fails the run
  * - `typeErrors`: known type errors of Nuxt itself
  */
 const HOSTS = {
-  'nuxt-3.21.0': { deps: { nuxt: '3.21.0' }, guard: 'exit', workers: true },
+  // The lowest version of everything
+  'nuxt-3.21.0': { deps: { nuxt: '3.21.0' }, stripe: { 'stripe': '20.0.0', '@stripe/stripe-js': '9.0.0' }, guard: 'exit', workers: true },
   'nuxt-3': { deps: { nuxt: '^3.21.0' }, guard: 'exit' },
   'nuxt-4': { deps: { nuxt: '^4.0.0' }, guard: 'exit', portable: true, workers: true },
+  // Only the server part: @stripe/stripe-js is an optional peer dependency
+  'nuxt-4-without-stripe-js': { deps: { nuxt: '^4.0.0' }, stripe: { '@stripe/stripe-js': undefined }, guard: 'exit', portable: true },
   'nuxt-4-nitro-3': { deps: { nuxt: '^4.0.0', nitro: 'latest' }, guard: 'exit', portable: true },
   'nuxt-5-nitro-3': { deps: { ...nuxt5, nitro: 'latest' }, guard: 'exit', portable: true },
   'nuxt-5-nitropack': {
@@ -130,7 +134,7 @@ async function startApp(cwd, env) {
     env: { ...baseEnv, HOST: '127.0.0.1', PORT: String(port), NITRO_HOST: '127.0.0.1', NITRO_PORT: String(port), ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
-  const app = { log: '', exitCode: undefined }
+  const app = { log: '', exitCode: undefined, url: `http://127.0.0.1:${port}` }
   child.stdout.on('data', chunk => app.log += chunk)
   child.stderr.on('data', chunk => app.log += chunk)
   const exited = new Promise(done => child.on('close', (code) => {
@@ -139,7 +143,7 @@ async function startApp(cwd, env) {
   }))
   app.get = async (path) => {
     // Like a browser: without the header, errors are answered with JSON instead of the error page
-    const response = await fetch(`http://127.0.0.1:${port}${path}`, { headers: { accept: 'text/html' }, signal: AbortSignal.timeout(15_000) })
+    const response = await fetch(app.url + path, { headers: { accept: 'text/html' }, signal: AbortSignal.timeout(15_000) })
     return { status: response.status, body: await response.text() }
   }
   app.stop = async () => {
@@ -189,8 +193,9 @@ async function createApp(name, host, dir, tarball) {
     dependencies: {
       ...host.deps,
       '@shooteger/nuxt-stripe': `file:${tarball}`,
-      '@stripe/stripe-js': pkg.devDependencies['@stripe/stripe-js'],
       'stripe': pkg.devDependencies.stripe,
+      '@stripe/stripe-js': pkg.devDependencies['@stripe/stripe-js'],
+      ...host.stripe,
     },
     devDependencies: {
       '@types/node': pkg.devDependencies['@types/node'],
@@ -231,7 +236,7 @@ async function testHost(name, dir, tarball) {
   const peers = await run('pnpm', ['peers', 'check'], cwd)
   assert(!peers.output.includes('@shooteger/nuxt-stripe'), 'a peer range of this module does not fit', peers.output)
   const versions = []
-  for (const dep of Object.keys(host.deps)) versions.push(`${dep} ${await installedVersion(cwd, dep)}`)
+  for (const dep of [...Object.keys(host.deps), 'stripe', '@stripe/stripe-js']) versions.push(`${dep} ${await installedVersion(cwd, dep) ?? 'not installed'}`)
   step(`installed: ${versions.join(', ')}`)
 
   const build = await run('pnpm', ['exec', 'nuxt', 'build'], cwd)
@@ -310,6 +315,19 @@ async function checkServer(cwd, host, mock) {
       assert(!app.log.includes('@shooteger/nuxt-stripe'), `${label}: unexpected log output`)
     })
   }
+
+  await withApp(cwd, { ...mockEnv, NUXT_STRIPE_WEBHOOK_SECRETS_PLATFORM: 'whsec_test' }, async (app) => {
+    const { body } = await app.get('/api/client-hook')
+    assert(JSON.parse(body).clients.join() === 'acct_1', 'the hook stripe:client did not run before the client was handed out', body)
+
+    // From the installed package, like in the tests of an app
+    const { mockStripeEvent, signStripeEvent } = await import(pathToFileURL(join(cwd, 'node_modules/@shooteger/nuxt-stripe/dist/test-utils/index.mjs')))
+    for (const [secret, expected] of [['whsec_test', 200], ['whsec_forged', 400]]) {
+      const request = await signStripeEvent(mockStripeEvent('payment_intent.succeeded'), secret)
+      const { status } = await fetch(`${app.url}/api/webhook`, { method: 'POST', ...request })
+      assert(status === expected, `the webhook answered ${status} to an event signed with ${secret}`)
+    }
+  })
 
   // Must never be served, however often somebody asks. With quotes: `docker run --env-file` keeps them
   for (const key of ['sk_test_LEAK', '\'sk_test_LEAK\'']) {
