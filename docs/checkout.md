@@ -67,7 +67,8 @@ import { useServerStripe } from '#stripe/server'
 export default defineEventHandler(async (event) => {
   const { siteUrl } = useRuntimeConfig(event)
   // The browser only says what to buy. The price comes from the server
-  const { product } = await readBody<{ product?: string }>(event)
+  const body = await readBody<{ product?: string }>(event)
+  const product = body?.product
   if (!isProduct(product)) throw createError({ statusCode: 400, statusMessage: 'Unknown product' })
   const order = createOrder(product)
 
@@ -122,6 +123,8 @@ Discounts, taxes and shipping change `amount_total`. If you use them, compare `a
 ## 4. Show the order
 
 The buyer can be back before the webhook has arrived, so the page asks again until the order is paid.
+
+Pages need `<NuxtPage />` in `app/app.vue`. A new Nuxt app has a welcome page there: replace it, or delete the file.
 
 ```ts
 // file: server/api/orders/[id].get.ts

@@ -21,7 +21,8 @@ export default defineEventHandler(async (event) => {
   }
   catch (cause) {
     const { kind, message, requestId } = classifyStripeError(cause)
-    if (kind !== 'customer') console.error('Payment failed:', kind, requestId)
+    // The message, never the whole error: it can contain the client secret and data of the buyer
+    if (kind !== 'customer') console.error('Payment failed:', kind, requestId, cause instanceof Error ? cause.message : cause)
     throw createError({ statusCode: kind === 'customer' ? 402 : 500, statusMessage: 'Payment failed', data: { message } })
   }
 })
