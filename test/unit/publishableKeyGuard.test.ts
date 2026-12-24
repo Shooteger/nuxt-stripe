@@ -161,3 +161,19 @@ describe.each(Object.entries(variants))('publishable key guard (%s)', (_variant,
     expect(warn).not.toHaveBeenCalled()
   })
 })
+
+// Cloudflare Workers have no environment at startup, and a server plugin can load it later
+describe('publishable key guard (nitropack/runtime), per request', () => {
+  it('blocks the page when the environment brings a secret key after the start', async () => {
+    runtime.config = { public: { stripe: { publishableKey: '' } } }
+    const hook = vi.fn()
+    const { default: plugin } = await variants['nitropack/runtime']()
+    ;(plugin as unknown as (app: object) => void)({ hooks: { hook } })
+
+    expect(hook).toHaveBeenCalledExactlyOnceWith('render:before', expect.any(Function))
+    const render = (publishableKey: string) => hook.mock.calls[0]![1]({ event: { config: { public: { stripe: { publishableKey } } } } })
+    expect(() => render('pk_live_fine')).not.toThrow()
+    expect(() => render('sk_live_swapped')).toThrowError(/NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY is a secret key/)
+    expect(() => render('sk_live_swapped')).toThrowError(/is a secret key/)
+  })
+})
