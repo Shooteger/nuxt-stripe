@@ -168,8 +168,8 @@ export const ERRORS = {
     fix: 'For a Checkout Session (cs_) use `stripe.value.createEmbeddedCheckoutPage({ clientSecret })` or `stripe.value.initCheckoutElementsSdk({ clientSecret })` from `useClientStripe()`',
   },
   NUXT_STRIPE_C007: {
-    cause: '`confirm()` was called before `status` was `ready`',
-    fix: 'Disable the button until then',
+    cause: '`confirm()` was called before `status` was `ready`, or the form was replaced before the payment started',
+    fix: 'Disable the button until then, and do not change the client secret or the account in `beforeConfirm`',
   },
   NUXT_STRIPE_C008: {
     cause: 'The Payment Element could not be loaded',

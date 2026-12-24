@@ -30,12 +30,13 @@ Save the id of the PaymentIntent with your order and use it again when the buyer
 
 ## 2. Show the form
 
+Pages need `<NuxtPage />` in `app/app.vue`. A new Nuxt app has a welcome page there: replace it, or delete the file.
+
 ```vue
 <!-- file: app/pages/pay/index.vue -->
 <script setup lang="ts">
 const payment = shallowRef<{ orderId: string, clientSecret: string | null }>()
 const message = ref('')
-const paying = ref(false)
 
 const { container, status, error, confirm } = useStripeElements({
   clientSecret: () => payment.value?.clientSecret,
@@ -47,12 +48,13 @@ onMounted(async () => {
 
 async function pay() {
   message.value = ''
-  paying.value = true
   const result = await confirm({ returnUrl: '/pay/done' })
-  paying.value = false
-
-  if (result.ok) await navigateTo('/pay/done')
-  else message.value = result.error.message
+  if (!result.ok) {
+    message.value = result.error.message
+    return
+  }
+  // Stripe uses the same name when it sends the buyer back
+  await navigateTo({ path: '/pay/done', query: { payment_intent_client_secret: payment.value?.clientSecret } })
 }
 </script>
 
@@ -61,7 +63,7 @@ async function pay() {
     <div ref="container" />
     <p v-if="error" role="alert">{{ classifyStripeError(error).message }}</p>
     <p v-if="message" role="alert">{{ message }}</p>
-    <button :disabled="status !== 'ready' || paying">Pay €25</button>
+    <button :disabled="status !== 'ready'">Pay €25</button>
   </form>
 </template>
 ```
@@ -69,6 +71,7 @@ async function pay() {
 - `container` is a template ref. Put it on an empty element.
 - The form appears when there is a client secret, a container and Stripe.js. The order does not matter.
 - When the client secret changes, the old form is removed and a new one is created.
+- A second click while a payment runs does no harm, `confirm()` returns the running call. If you show a spinner of your own, hide it on the browser event `pageshow` too: with the back button, the page can come back as it was, and a call that has left the page never ends.
 - `status` is `idle`, `loading`, `ready` or `error`. `error` is set when the form cannot be shown, for example because an ad blocker stops Stripe.js. Then offer a button that calls `retry()`.
 
 ## 3. Confirm
@@ -85,7 +88,7 @@ async function pay() {
 | `returnUrl` | Required. Some payment methods leave your page, Stripe sends the buyer back to this address. It can be relative |
 | `redirect` | `'if_required'` (default) or `'always'` |
 | `params` | More data for Stripe, for example billing details that you collect yourself |
-| `beforeConfirm` | Runs when the form is valid and before the payment starts. When it throws, nobody pays |
+| `beforeConfirm` | Runs when the form is valid and before the payment starts. When it throws, nobody pays. The same is true when the client secret or the account changes meanwhile: the result is the error `NUXT_STRIPE_C007`, and the buyer clicks again |
 
 Use `beforeConfirm` to reserve stock or to save the address. Wallets such as Apple Pay only work when `confirm()` runs directly in the click, so do not `await` anything before it:
 
@@ -98,23 +101,20 @@ await confirm({
 
 ## 4. The return page
 
-After a redirect, Stripe adds the client secret to the address. Read the status with it:
+The address contains the client secret: Stripe adds it after a redirect, and the page above does the same. Read the status with it:
 
 ```vue
 <!-- file: app/pages/pay/done.vue -->
 <script setup lang="ts">
-const { payment_intent_client_secret: secret } = useRoute().query
+const route = useRoute()
 const { loadStripe } = useClientStripe()
 const status = ref<string>()
 
-onMounted(async () => {
-  if (typeof secret !== 'string') {
-    // The buyer did not leave the page, and `confirm()` has already said that it worked
-    status.value = 'succeeded'
-    return
-  }
+// Not earlier: a prerendered page (`nuxt generate`) has no query before
+onNuxtReady(async () => {
+  const secret = route.query.payment_intent_client_secret
   const stripe = await loadStripe()
-  const result = await stripe?.retrievePaymentIntent(secret)
+  const result = typeof secret === 'string' ? await stripe?.retrievePaymentIntent(secret) : undefined
   status.value = result?.paymentIntent?.status ?? 'unknown'
 })
 </script>
@@ -160,7 +160,7 @@ watch(element, el => el?.on('change', event => (isComplete.value = event.complet
 
 ## Save a card without a payment
 
-Create a SetupIntent (`stripe.setupIntents.create({ customer })`) instead of a PaymentIntent and pass its client secret. Everything else stays the same.
+Create a SetupIntent (`stripe.setupIntents.create({ customer })`) instead of a PaymentIntent and pass its client secret. On the return page, the name in the address is `setup_intent_client_secret`, and `retrieveSetupIntent()` reads the status. Everything else stays the same.
 
 ## On the account of a seller
 

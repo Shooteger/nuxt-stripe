@@ -106,7 +106,7 @@ test('shows a declined card and accepts the next one', async ({ page }) => {
   await expect(page.getByRole('alert')).toHaveText('Your card was declined.')
 
   await page.getByRole('button', { name: 'Pay' }).click()
-  await expect(page).toHaveURL('/pay/done')
+  await expect(page).toHaveURL(/\/pay\/done/)
 })
 ```
 

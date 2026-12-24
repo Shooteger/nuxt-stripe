@@ -181,6 +181,6 @@ await fetch(url, { method: 'POST', ...await signStripeEvent(event, 'whsec_made_u
 | `NUXT_STRIPE_C004` | `stripeAccount` was passed, but it is empty or not an account id (acct_) | Wait until the account id is loaded |
 | `NUXT_STRIPE_C005` | @stripe/stripe-js is not installed | Install it |
 | `NUXT_STRIPE_C006` | `clientSecret` does not belong to a PaymentIntent (pi_) or a SetupIntent (seti_) | For a Checkout Session (cs_) use `stripe.value.createEmbeddedCheckoutPage({ clientSecret })` or `stripe.value.initCheckoutElementsSdk({ clientSecret })` from `useClientStripe()` |
-| `NUXT_STRIPE_C007` | `confirm()` was called before `status` was `ready` | Disable the button until then |
+| `NUXT_STRIPE_C007` | `confirm()` was called before `status` was `ready`, or the form was replaced before the payment started | Disable the button until then, and do not change the client secret or the account in `beforeConfirm` |
 | `NUXT_STRIPE_C008` | The Payment Element could not be loaded | See the cause. Often the client secret belongs to another account, or the payment is already completed |
 | `NUXT_STRIPE_C009` | `confirm()` was called without a valid `returnUrl`, for example as `@click="confirm"` | Use `confirm({ returnUrl: '/checkout/done' })` |

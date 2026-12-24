@@ -127,7 +127,18 @@ export function useStripeElements(options: UseStripeElementsOptions): UseStripeE
       isActive.value = false
     })
   }
+
+  // `confirm()` never ends when it leaves the page. The back button can bring back the page as it was
+  function onPageshow({ persisted }: PageTransitionEvent) {
+    if (!persisted || !running) return
+    running = undefined
+    destroy()
+    mount()
+  }
+  if (import.meta.client) window.addEventListener('pageshow', onPageshow)
+
   onScopeDispose(() => {
+    if (import.meta.client) window.removeEventListener('pageshow', onPageshow)
     isActive.value = false
     destroy()
   }, true)
@@ -148,8 +159,9 @@ export function useStripeElements(options: UseStripeElementsOptions): UseStripeE
     catch (cause) {
       return failed(cause)
     }
-    // The buyer has left the page in the meantime
-    if (elements.value !== current) return refuse('NUXT_STRIPE_C007')
+    // The buyer has left the page in the meantime, or there is a new payment. After this line the
+    // payment goes on, whatever changes
+    if (isOutdated || elements.value !== current) return refuse('NUXT_STRIPE_C007')
 
     try {
       // The overloads of Stripe.js are split by `redirect`
@@ -178,12 +190,13 @@ export function useStripeElements(options: UseStripeElementsOptions): UseStripeE
     if (!returnUrl) return Promise.resolve(refuse('NUXT_STRIPE_C009'))
     if (status.value !== 'ready') return Promise.resolve(refuse('NUXT_STRIPE_C007'))
 
-    running = run(options, returnUrl).finally(() => {
+    const confirmation = running = run(options, returnUrl).finally(() => {
+      if (running !== confirmation) return
       running = undefined
       if (isOutdated) destroy()
       mount()
     })
-    return running
+    return confirmation
   }
 
   /** Loads Stripe.js and the element again after an error */

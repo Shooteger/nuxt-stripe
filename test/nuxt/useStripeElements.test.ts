@@ -433,22 +433,66 @@ describe('useStripeElements', () => {
       expect(status.value).toBe('loading')
     })
 
-    it('confirms on the old account when the account changes during beforeConfirm', async () => {
-      const stripeAccount = ref('acct_1')
-      const { confirm } = await mountReady({ stripeAccount })
+    // Otherwise the buyer pays the old one, and then the new one as well
+    it.each(['clientSecret', 'stripeAccount'] as const)('does not confirm when `%s` changes during beforeConfirm', async (name) => {
+      const options = { clientSecret: ref(SECRET), stripeAccount: ref('acct_1') }
+      const { confirm, status } = await mountReady(options)
       const first = stripe()
       const result = await confirm({ returnUrl, beforeConfirm: async () => {
-        stripeAccount.value = 'acct_2'
+        options[name].value = name === 'clientSecret' ? 'pi_2_secret_b' : 'acct_2'
         await flush()
       } })
 
-      expect(result.ok).toBe(true)
-      expect(first.confirmPayment).toHaveBeenCalledTimes(1)
+      expect(result).toMatchObject({ ok: false, cause: { code: 'NUXT_STRIPE_C007' } })
       await flush()
-      expect(first.log).toEqual(['mount', 'destroy'])
-      expect(stripe().options.stripeAccount).toBe('acct_2')
-      expect(stripe().log).toEqual(['mount'])
-      expect(stripe().confirmPayment).not.toHaveBeenCalled()
+      element().emit('ready')
+      expect(status.value).toBe('ready')
+      expect(first.confirmPayment).not.toHaveBeenCalled()
+
+      expect(await confirm({ returnUrl })).toMatchObject({ ok: true })
+      expect(stripe().confirmPayment).toHaveBeenCalledTimes(1)
+    })
+
+    describe('when the browser restores the page after a redirect', () => {
+      const restorePage = (persisted: boolean) => window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted }))
+
+      it('mounts a new form that can pay', async () => {
+        const { confirm, status } = await mountReady()
+        const redirect = deferred<unknown>()
+        stripe().confirmPayment.mockReturnValueOnce(redirect.promise)
+        void confirm({ returnUrl })
+        await flush()
+
+        restorePage(false)
+        expect(stripe().log).toEqual(['mount'])
+        restorePage(true)
+        await flush()
+        expect(stripe().log).toEqual(['mount', 'destroy', 'mount'])
+        element().emit('ready')
+
+        const second = deferred<unknown>()
+        stripe().confirmPayment.mockReturnValueOnce(second.promise)
+        const result = confirm({ returnUrl })
+        // The end of the old call changes nothing for the new one
+        redirect.resolve({ error: { type: 'api_error' } })
+        await flush()
+        expect(confirm({ returnUrl })).toBe(result)
+        second.resolve({ paymentIntent: { id: 'pi_1', status: 'succeeded' } })
+        expect(await result).toMatchObject({ ok: true })
+        expect(status.value).toBe('ready')
+      })
+
+      it('keeps the form when no payment was running', async () => {
+        const { unmount } = await mountReady()
+        restorePage(true)
+        await flush()
+        expect(stripe().log).toEqual(['mount'])
+
+        unmount()
+        restorePage(true)
+        await flush()
+        expect(stripe().log).toEqual(['mount', 'destroy'])
+      })
     })
 
     it('does not confirm when the buyer leaves the page during beforeConfirm', async () => {

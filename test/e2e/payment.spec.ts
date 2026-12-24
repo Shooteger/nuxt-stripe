@@ -209,7 +209,10 @@ async function holdReserve(page: Page) {
   return release
 }
 
-test('a switch of the seller during a payment ends on the old account, the next one runs on the new account', async ({ openShop, page, stripeJs }) => {
+test.describe('a switch of the seller before the payment has started', () => {
+  test.use({ expectedConsole: /NUXT_STRIPE_C007/ })
+
+  test('charges nobody, the next click pays the new seller', async ({ openShop, page, stripeJs }) => {
   const { url } = await openShop()
   await open(page, `${url}/pay`)
   await expectStatus(page, 'ready')
@@ -219,7 +222,7 @@ test('a switch of the seller during a payment ends on the old account, the next 
   await click(page, 'Buy from acct_2')
   await expect.poll(async () => (await stripeJs.calls()).length).toBe(2)
   release()
-  await expect(result(page)).toHaveText(/^pi_\w+_acct_1 succeeded$/)
+  await expect(result(page)).toHaveText(/^bug: /)
 
   await expectStatus(page, 'ready')
   await click(page, 'Pay')
@@ -227,9 +230,10 @@ test('a switch of the seller during a payment ends on the old account, the next 
   const calls = await stripeJs.allCalls()
   expect(calls.map(({ method, account }) => `${method} ${account}`)).toEqual([
     'Stripe acct_1', 'elements acct_1', 'create acct_1', 'mount acct_1', 'submit acct_1',
-    'Stripe acct_2', 'confirmPayment acct_1', 'destroy acct_1',
+    'Stripe acct_2', 'destroy acct_1',
     'elements acct_2', 'create acct_2', 'mount acct_2', 'submit acct_2', 'confirmPayment acct_2',
   ])
+  })
 })
 
 test.describe('a buyer who leaves during a payment and comes back', () => {
