@@ -8,8 +8,11 @@ import { adapter } from './adapter'
 export { getStripeAccountState } from '../account-state'
 
 /**
- * Creates a link to the onboarding of a connected account. It does not authorise: whoever has the
- * link can enter identity and bank details, so take `account` from the record of the signed-in user.
+ * Creates a link to the onboarding of a connected account.
+ *
+ * It does not authorise: whoever has the link can enter identity and bank details. Take `account`
+ * from the record of the signed-in user, never from the request. Answer with `cache-control: no-store`
+ * and never mail or log the link.
  */
 export function createStripeOnboardingLink(
   event: StripeRequestEvent,
