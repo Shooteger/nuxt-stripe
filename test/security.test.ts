@@ -2,25 +2,28 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { $fetch, fetch, setup } from '@nuxt/test-utils'
 import type { NuxtConfig } from '@nuxt/schema'
+import { mockStripeEvent, signStripeEvent } from '../src/test-utils'
 
 const stripeModule = fileURLToPath(new URL('../src/module.ts', import.meta.url))
 const securityModules = ['nuxt-security', 'nuxt-csurf']
 
-// What a webhook body looks like to the XSS validator
-const body = JSON.stringify({ data: { object: { description: '<script>alert(1)</script>' } } })
+const sign = (object: Record<string, unknown>) => signStripeEvent(mockStripeEvent('charge.succeeded', { object }), 'whsec_platform')
+const plain = await sign({})
+// Refused by the XSS validator
+const withScript = await sign({ description: '<script>alert(1)</script>' })
 
 // The rate limiter counts per address, so every test starts with its own full quota
 let clients = 0
 const newClient = () => ({ 'x-forwarded-for': `10.0.0.${++clients}` })
 
-async function post(path: string, headers: Record<string, string>, payload = body) {
-  const response = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: payload })
+async function post(path: string, headers: Record<string, string>, delivery = withScript) {
+  const response = await fetch(path, { method: 'POST', body: delivery.body, headers: { ...delivery.headers, ...headers } })
   return response.status
 }
 
-async function postMany(path: string, headers: Record<string, string>, payload?: string) {
+async function postMany(path: string, headers: Record<string, string>, delivery?: typeof plain) {
   const statuses: number[] = []
-  for (let i = 0; i < 8; i++) statuses.push(await post(path, headers, payload))
+  for (let i = 0; i < 8; i++) statuses.push(await post(path, headers, delivery))
   return statuses
 }
 
@@ -62,7 +65,7 @@ describe.each([
     }
     else {
       it('changes nothing: the webhook stays blocked and the policy as it was', async () => {
-        expect(await post('/api/stripe/webhook', newClient(), '{}')).toBe(403)
+        expect(await post('/api/stripe/webhook', newClient(), plain)).toBe(403)
         expect(await post('/api/stripe/webhook', { ...newClient(), ...await csrfHeaders() })).toBe(400)
         expect(await directive('img-src')).toBe('img-src \'self\' data:')
       })
@@ -76,9 +79,9 @@ describe.each([
     ])('keeps CSRF, XSS and rate limit of %s', async (path) => {
       const csrf = await csrfHeaders()
 
-      expect(await post(path, newClient(), '{}')).toBe(403)
+      expect(await post(path, newClient(), plain)).toBe(403)
       expect(await post(path, { ...newClient(), ...csrf })).toBe(400)
-      expect(await postMany(path, { ...newClient(), ...csrf }, '{}')).toEqual([200, 200, 200, 200, 200, 200, 429, 429])
+      expect(await postMany(path, { ...newClient(), ...csrf }, plain)).toEqual([200, 200, 200, 200, 200, 200, 429, 429])
     })
 
     it('still renders the page', async () => {

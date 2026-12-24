@@ -4,7 +4,8 @@ import { fileURLToPath } from 'node:url'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { fetch, getServerLogs, setup, startServer, url } from '@nuxt/test-utils'
 import { startStripeServer } from './utils/stripeServer'
-import { signatureHeader, snapshotEvent, thinEvent } from './utils/webhookEvents'
+import { signStripeEvent } from '../src/test-utils'
+import { snapshotEvent, thinEvent } from './utils/webhookEvents'
 
 const PLATFORM = 'whsec_platform'
 const CONNECT = 'whsec_connect_env'
@@ -24,8 +25,7 @@ describe('tenants, webhooks and hooks in a built server', async () => {
 
   let events = 0
   async function deliver(event: { id: string }, secret = PLATFORM) {
-    const body = JSON.stringify(event)
-    const response = await fetch('/api/webhook', { method: 'POST', body, headers: { 'stripe-signature': signatureHeader(body, secret) } })
+    const response = await fetch('/api/webhook', { method: 'POST', ...await signStripeEvent(event, secret) })
     return { status: response.status, body: await response.json() }
   }
   const payment = (account: string | undefined, order: string, overrides = {}) => snapshotEvent({
@@ -64,6 +64,17 @@ describe('tenants, webhooks and hooks in a built server', async () => {
       expect((await fetch('/api/tenant/undefined')).status).toBe(500)
       expect(stripeApi.requests).toEqual([])
     })
+  })
+
+  it('creates an account session on the platform for the account of the user', async () => {
+    stripeApi.reply = () => ({ body: { object: 'account_session', client_secret: 'accs_secret__1' } })
+    const response = await fetch('/api/account-session', { method: 'POST', body: '{"account":"acct_other"}' })
+
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(await response.json()).toEqual({ clientSecret: 'accs_secret__1' })
+    const { url, headers, body } = stripeApi.requests.at(-1)!
+    expect({ url, account: headers['stripe-account'], body: decodeURIComponent(body) })
+      .toEqual({ url: '/v1/account_sessions', account: undefined, body: 'account=acct_own&components[payments][enabled]=true' })
   })
 
   describe('webhook', () => {
@@ -137,6 +148,6 @@ describe('tenants, webhooks and hooks in a built server', async () => {
   // Restarts the server; keep this last
   it('answers 500 when a route names a secret that has no value', async () => {
     await startServer({ env: { ...env, NUXT_STRIPE_WEBHOOK_SECRETS_CONNECT: '', NUXT_STRIPE_WEBHOOK_SECRETS_PLATFORM: ' ' } })
-    expect(await deliver(payment(undefined, ''), ' ')).toEqual({ status: 500, body: { received: false, code: 'NUXT_STRIPE_E010' } })
+    expect(await deliver(payment(undefined, ''))).toEqual({ status: 500, body: { received: false, code: 'NUXT_STRIPE_E010' } })
   })
 })

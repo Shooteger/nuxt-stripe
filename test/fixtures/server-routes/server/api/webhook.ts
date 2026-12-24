@@ -1,28 +1,13 @@
 import { defineStripeWebhook, retryLater } from '#stripe/server'
-import type { StripeEventStore } from '#stripe/server'
+import { createMemoryStripeEventStore } from '../../../../../src/test-utils'
 import { log } from '../utils/log'
-
-const claims = new Map<string, string>()
-const store: StripeEventStore = {
-  async claim({ key, token }) {
-    const state = claims.get(key)
-    if (!state) claims.set(key, token)
-    return state ? state === 'done' ? 'done' : 'busy' : 'run'
-  },
-  async complete({ key }) {
-    claims.set(key, 'done')
-  },
-  async release({ key }) {
-    claims.delete(key)
-  },
-}
 
 // An order of a shop that is paid on its connected account
 const orders: Record<string, { account: string, amount: number }> = { order_1: { account: 'acct_shop', amount: 1000 } }
 
 export default defineStripeWebhook({
   secrets: ['platform', 'connect'],
-  store,
+  store: createMemoryStripeEventStore(),
   on: {
     'payment_intent.succeeded': async (stripeEvent, { account, source, stripe, platform, event }) => {
       const payment = stripeEvent.data.object
