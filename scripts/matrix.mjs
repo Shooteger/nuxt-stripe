@@ -272,9 +272,7 @@ async function checkBuild(output, host, cwd) {
       `the build reports ${code} for this module`, text,
     )
   }
-  for (const source of ['runtimeConfig.stripe.key', 'runtimeConfig.public.stripe.key']) {
-    assert(output.includes(`\`${source}\` is now`), `no warning about the legacy ${source}`, tail(output))
-  }
+  assert(!output.includes('NUXT_STRIPE_'), 'the build has a warning of this module', tail(output))
 
   let prerendered = false
   for (const path of await listFiles(join(cwd, '.output/public'))) {
@@ -300,7 +298,7 @@ async function checkServer(cwd, host, mock) {
         mock.keys.length = 0
         const { status, body } = await app.get(route)
         assert(status === 200, `${label}: ${route} answered ${status}`, body)
-        assert(body.replace(/\s/g, '') === '{"object":"balance","sameInstance":true,"cached":true}', `${label}: unexpected answer of ${route}`, body)
+        assert(body.replace(/\s/g, '') === '{"object":"balance","sameInstance":true}', `${label}: unexpected answer of ${route}`, body)
         assert(mock.keys.length === 1 && mock.keys[0] === `Bearer sk_test_${suffix}`, `${label}: ${route} called Stripe with the wrong key`, mock.keys.join())
       }
       for (const page of pages) {
@@ -327,7 +325,7 @@ async function checkServer(cwd, host, mock) {
           assert(status === 500, `${page} answered ${status} with a secret key as publishable key`)
         }
       }
-      assert(app.log.includes('NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY is a secret key'), 'the reason is not in the log')
+      assert(app.log.includes('NUXT_STRIPE_E006'), 'the reason is not in the log')
       assert(!app.log.includes('LEAK'), 'the secret key is in the log')
     })
   }
@@ -342,7 +340,7 @@ async function checkServer(cwd, host, mock) {
     assert(!app.log.includes('LEAK'), 'the secret key is in the log')
   })
 
-  // The old variables: the app still declares `key` in both configs. No warning, the keys are configured
+  // The old variables are not read. No warning, because the keys are configured
   await withApp(cwd, { ...mockEnv, NUXT_PUBLIC_STRIPE_KEY: 'sk_test_LEAK', NUXT_STRIPE_KEY: 'sk_test_LEAK' }, async (app) => {
     for (const page of pages) {
       const { status, body } = await app.get(page)
@@ -356,13 +354,13 @@ async function checkServer(cwd, host, mock) {
     mock.keys.length = 0
     const { status, body } = await app.get('/api/alias')
     assert(status === 500 && mock.keys.length === 0, `a publishable key as secret key was used (${status})`, body)
-    assert(app.log.includes('The configured secret key is a publishable key'), 'the reason is not in the log')
+    assert(app.log.includes('NUXT_STRIPE_E002'), 'the reason is not in the log')
     assert(!app.log.includes('WRONG'), 'the key is in the log')
   })
   await withApp(cwd, { ...mockEnv, NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: 'pk_live_MIXED' }, async (app) => {
     const { status } = await app.get('/')
     assert(status === 200, `mixed keys: the page answered ${status}`)
-    assert(app.log.split('Use two keys of the same mode').length === 2, 'expected exactly one warning about mixed keys')
+    assert(app.log.split('NUXT_STRIPE_E007').length === 2, 'expected exactly one warning about mixed keys')
     assert(!app.log.includes('MIXED'), 'a key is in the log')
   })
 }

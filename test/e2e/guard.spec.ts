@@ -8,8 +8,7 @@ test.describe('a secret key as publishable key', () => {
     const { code, log } = await buildApp('build', 'guard-config', 'hybrid', { E2E_PUBLISHABLE_KEY: LEAK })
 
     expect(code).toBeGreaterThan(0)
-    // Nuxt prints it without the backticks
-    expect(log.replaceAll('`', '')).toContain('stripe.client.publishableKey is a secret key')
+    expect(log).toMatch(/NUXT_STRIPE_B001.*\(found: stripe\.client\.publishableKey\)/)
     expect(log).not.toContain(LEAK)
     expect(await readFiles(outputDir('guard-config'))).toEqual([])
   })
@@ -21,7 +20,7 @@ test.describe('a secret key as publishable key', () => {
       const { code, log } = await buildApp(command, name, mode, { NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: LEAK })
 
       expect(code).toBeGreaterThan(0)
-      expect(log).toContain('NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY is a secret key')
+      expect(log).toMatch(/NUXT_STRIPE_E006.*\(found: NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY\)/)
       expect(log).not.toContain(LEAK)
       const files = await readFiles(outputDir(name))
       expect(files.filter(file => file.content.includes(LEAK)).map(file => file.path)).toEqual([])
@@ -36,7 +35,7 @@ test.describe('a secret key as publishable key', () => {
       )
 
       expect(result).toMatch(/^The server stopped with exit code [1-9]/)
-      expect(result).toContain('NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY is a secret key')
+      expect(result).toMatch(/NUXT_STRIPE_E006.*\(found: NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY\)/)
       expect(result).not.toContain(LEAK)
     })
   }

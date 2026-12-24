@@ -8,6 +8,5 @@ export default defineEventHandler(async (event) => {
   return {
     object: balance.object,
     sameInstance: useServerStripe(event) === stripe,
-    cached: event.context._stripe === stripe,
   }
 })
