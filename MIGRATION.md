@@ -1,9 +1,53 @@
 # Migration
 
+- [v3.x → v4.0](#v3x--v40)
 - [From `@unlok-co/nuxt-stripe`](#from-unlok-conuxt-stripe)
 - [v3.0 → v3.1](#v30--v31)
 - [v2.x → v3.0](#v2x--v30)
 - [v1.x → v2.x](#v1x--v2x)
+
+## v3.x → v4.0
+
+```bash
+npm install @shooteger/nuxt-stripe@latest stripe@latest @stripe/stripe-js@latest
+```
+
+Leave out `@stripe/stripe-js` if you only use the server part. The names of the package, the config key `stripe`, the environment variables, `useServerStripe(event)`, `useClientStripe()` and `#stripe/server` stay the same. If you only use those, you are probably done. Coming from 3.0, read [v3.0 → v3.1](#v30--v31) as well.
+
+**Check these first:**
+
+1. **Stripe packages.** `stripe` 20 to 23 and `@stripe/stripe-js` 9 or 10 are supported. The API version changes with them, so read the [changelog of Stripe](https://docs.stripe.com/changelog) for the versions you skip. To keep older packages, stay on version 3 of this module.
+
+2. **Search your server code for `stripeAccount`.** Passing it to a single request is dangerous after an update of `stripe`: from version 22 on, `stripe.customers.retrieve(id, { stripeAccount })` reads it as a parameter and not as an option, so the request would run on your own account. The module blocks such a request with `NUXT_STRIPE_E005`. Use a client for that account instead:
+
+   ```ts
+   // before
+   await stripe.customers.retrieve(id, { stripeAccount })
+
+   // now
+   await useServerStripe(event, { stripeAccount }).customers.retrieve(id)
+   ```
+
+   `stripeAccount` in `stripe.server.options` stops the build with `NUXT_STRIPE_B007`: every request would run on that account.
+
+3. **The old option name `key` stops the build** with `NUXT_STRIPE_B005`. In 3.1 it was a warning. Use `secretKey` and `publishableKey`.
+
+**The rest, if you use it:**
+
+| Before | Now |
+| --- | --- |
+| `client.manualClientLoad: true` | `client.load: 'manual'`. The old name still works with a warning, until 5.0 |
+| `event.context._stripe` | Removed. Call `useServerStripe(event)` |
+| `stripe.on('request', …)` in a route | All requests share one client now, so each call adds one more listener. Use the [hooks](./docs/hooks.md) |
+| `loadStripe(key, options)` replaced the configured options | They are merged. To drop a configured option, set it to another value |
+| `loadStripe(undefined, { stripeAccount: undefined })` loaded your own account | Returns `null` and logs `NUXT_STRIPE_C004`. Wait for the id, or use `useClientStripe({ stripeAccount })` |
+| `isLoading.value = …` | `isLoading` is read-only |
+| `stripe.value = …` was visible everywhere | Visible in all components that use the same key, options and account |
+| Tests mock `@stripe/stripe-js` | Mock `@stripe/stripe-js/pure` |
+| Tests compare error texts | The texts are new. Compare the `code`, see [Errors](./docs/errors.md) |
+| TypeScript with `moduleResolution: node` (`node10`) | Use `bundler` or `nodenext`. A Nuxt app does that already |
+
+**Now part of the module,** so you may be able to delete code of your own: [webhooks](./docs/webhooks.md) with signature check and typed events, [`useStripeElements`](./docs/payment-element.md) for the payment form, `status`, `error` and `retry()` of [`useClientStripe`](./docs/client.md), helpers for [Connect](./docs/connect.md), and [tools for tests](./docs/testing.md).
 
 ## From `@unlok-co/nuxt-stripe`
 
@@ -16,7 +60,7 @@
    npm install @shooteger/nuxt-stripe stripe @stripe/stripe-js
    ```
 
-   This installs the latest Stripe versions. To change one thing at a time, install the major versions you use now: `stripe` 17 and `@stripe/stripe-js` 5 or newer are supported. The module needs Nuxt 3.21 or newer and Node.js 22.19 or newer.
+   This installs the latest Stripe versions. The module needs `stripe` 20 or newer, `@stripe/stripe-js` 9 or newer, Nuxt 3.21 or newer and Node.js 22.19 or newer. To change one thing at a time, move to version 3 first (`npm install @shooteger/nuxt-stripe@3`): it also works with `stripe` 17 and `@stripe/stripe-js` 5.
 
 2. Change the name in `modules`:
 
@@ -44,13 +88,12 @@
 
 5. If your code reads the runtime config itself, use the new names there too: `useRuntimeConfig().public.stripe.key` is `undefined` now.
 
-Read the [v3.0 notes](#v2x--v30) as well: they describe how `useClientStripe()` behaves today.
+Read the notes for [v3.0](#v2x--v30), [v3.1](#v30--v31) and [v4.0](#v3x--v40) as well: they describe how `useClientStripe()` behaves today.
 
 ### What happens to an old config
 
-- A `key` in one of the four places above still works. The module moves the value to the new name, removes `key`, and logs a warning that names the place. If a key is configured with the new name, in `runtimeConfig` or in the module options, that one is used and `key` is ignored. This will be removed in the next major version.
-- `nuxt typecheck` reports `key` in `runtimeConfig` as an unknown property, because Nuxt generates these types from the final config.
-- A secret key (`sk_...` / `rk_...`) in the public `key` stops the build, as it does in `publishableKey`.
+- A `key` in one of the four places above stops the build with `NUXT_STRIPE_B005`, and the message names the place. Version 3.1 still accepts it with a warning.
+- A secret key (`sk_...` / `rk_...`) anywhere in the public config stops the build too.
 - When one of the old env variables is set and the key is missing, the server logs which name to use. `useServerStripe()` says it in its error as well.
 
 ## v3.0 → v3.1
@@ -59,12 +102,12 @@ Most apps need no changes. Check these points:
 
 - A publishable key (`pk_...`) or a webhook secret (`whsec_...`) as `secretKey` stops the build. Stripe rejected every request made with it before.
 - A secret key anywhere in `runtimeConfig.public` stops the build or the server, not only one in `runtimeConfig.public.stripe`. If this happens to you, the key was sent to every visitor: roll it.
-- A leftover `key` from v1 is removed from the Stripe config, and its value is used when there is no key with the new name ([details](#what-happens-to-an-old-config)). Code that reads `useRuntimeConfig().stripe.key` or `useRuntimeConfig().public.stripe.key` must use `secretKey` and `publishableKey`.
+- A leftover `key` from v1 is removed from the Stripe config with a warning, and its value is used when there is no key with the new name. Code that reads `useRuntimeConfig().stripe.key` or `useRuntimeConfig().public.stripe.key` must use `secretKey` and `publishableKey`. v4.0 stops the build instead.
 - If you `await loadStripe()` in `setup` or in a plugin of a server-rendered page, use the instance it returns. `stripe.value` is set after the hydration now, which avoids a hydration mismatch.
 
 ## v2.x → v3.0
 
-Update the package with `npm install @shooteger/nuxt-stripe@latest`, then check the points below. Most apps need no code changes.
+Update the package with `npm install @shooteger/nuxt-stripe@3`, then check the points below. Most apps need no code changes.
 
 **Breaking:**
 
@@ -108,9 +151,9 @@ Update the package with `npm install @shooteger/nuxt-stripe@latest`, then check 
 
 ## v1.x → v2.x
 
-The only breaking change is the naming of the keys. Since v3.1 the old name `key` is accepted in the config again, with a warning (see [above](#what-happens-to-an-old-config)). In v1 both the server and the client key were just called `key`, which was confusing. Since v2 they are called what they actually are: `secretKey` on the server and `publishableKey` on the client.
+The only breaking change is the naming of the keys. Only v3.1 accepts the old name `key` in the config, with a warning (see [above](#what-happens-to-an-old-config)). In v1 both the server and the client key were just called `key`, which was confusing. Since v2 they are called what they actually are: `secretKey` on the server and `publishableKey` on the client.
 
-In v1 you also had to wire the env variables yourself via `process.env` in the config. Since v2, Nuxt picks the keys up automatically from `NUXT_STRIPE_SECRET_KEY` and `NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` — no `process.env` in the config needed anymore.
+In v1 you also had to wire the env variables yourself via `process.env` in the config. Since v2, Nuxt picks the keys up automatically from `NUXT_STRIPE_SECRET_KEY` and `NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`: no `process.env` in the config needed anymore.
 
 | | v1 | v2 |
 | --- | --- | --- |
@@ -121,8 +164,8 @@ In v1 you also had to wire the env variables yourself via `process.env` in the c
 
 **To upgrade:**
 
-1. Update the package: `npm install @shooteger/nuxt-stripe@latest`
+1. Update the package: `npm install @shooteger/nuxt-stripe@2`
 2. In your `.env` (and on your hosting provider), rename `STRIPE_SECRET_KEY` to `NUXT_STRIPE_SECRET_KEY` and `STRIPE_PUBLISHABLE_KEY` to `NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`.
-3. In your `nuxt.config.ts`, remove the `key: process.env...` lines — the keys are now read from the env variables automatically. If you still want to set them in the config, use the new names `secretKey` / `publishableKey`.
+3. In your `nuxt.config.ts`, remove the `key: process.env...` lines: the keys are now read from the env variables automatically. If you still want to set them in the config, use the new names `secretKey` / `publishableKey`.
 
 That's it. The composables `useServerStripe(event)` and `useClientStripe()` work exactly the same as in v1, no code changes needed there.
