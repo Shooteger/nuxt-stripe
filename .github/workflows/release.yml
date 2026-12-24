@@ -1,12 +1,14 @@
 # Publishes an existing version tag to npm with trusted publishing (OIDC, no npm token) and
 # provenance.
 #
-# Only started by hand. It never bumps a version, writes a changelog or creates a tag, that stays
-# with changelogen:
+# Only needed for a package with provenance. `pnpm release` does a whole release from the local
+# machine, without this workflow. For a version that is already on npm this workflow stops before it
+# publishes anything, so the two cannot collide.
+#
+# Only started by hand. It never bumps a version, writes a changelog or creates a tag:
 #   1. locally: `pnpm release:prepare` (checks, version, changelog, tag, push, no publish)
 #   2. here: run the workflow with that tag
-# `pnpm release` still publishes from the local machine. For a version that is already on npm this
-# workflow stops before it publishes anything, so the two cannot collide.
+#   3. locally: `pnpm release` sees that the version is on npm and only adds the release on GitHub
 #
 # Needs a trusted publisher in the npm settings of the package: this repository, the workflow file
 # `release.yml` and the environment `npm`.
