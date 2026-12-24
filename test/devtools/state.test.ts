@@ -66,6 +66,27 @@ describe('accounts', () => {
     expect(state.accounts.map(({ id, api }) => [id, api])).toEqual([['acct_2', 'v2'], ['acct_1', 'v2']])
   })
 
+  it('forget their state when Stripe says that it has changed', () => {
+    const state = createState(() => {})
+    const report = { status: 'restricted', charges: false, payouts: false, requirements: [] } as const
+    for (const id of ['acct_1', 'acct_2', 'acct_3']) state.addAccounts([{ id, api: 'v1', state: { ...report, requirements: [] } }])
+    state.add(webhook({ account: 'acct_1', type: 'account.updated' }))
+    state.add(webhook({ account: 'acct_2', type: 'v2.core.account[requirements].updated' }))
+    state.add(webhook({ account: 'acct_3', type: 'invoice.paid' }))
+
+    expect(state.accounts.map(({ id, state }) => [id, state?.status])).toEqual([['acct_3', 'restricted'], ['acct_2', undefined], ['acct_1', undefined]])
+  })
+
+  // The panel only shows the first 50
+  it('are at the top when they are new from Stripe, and stay in their place otherwise', () => {
+    const state = createState(() => {})
+    for (let index = 0; index < 200; index++) state.add(webhook({ account: `acct_${index}` }))
+    state.addAccounts([{ id: 'acct_a', api: 'v1' }, { id: 'acct_198', api: 'v1' }, { id: 'acct_b', api: 'v1' }])
+
+    expect(ids(state).slice(0, 4)).toEqual(['acct_a', 'acct_b', 'acct_199', 'acct_198'])
+    expect(state.accounts).toHaveLength(200)
+  })
+
   it('have no text that is not an id, and a limit', () => {
     const state = createState(() => {})
     state.add(webhook({ account: 'run this' }))

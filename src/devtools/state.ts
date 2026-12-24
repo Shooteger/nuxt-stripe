@@ -59,27 +59,32 @@ export function createState(onChange: () => void) {
     if (list.length > MAX_ENTRIES) bodies.delete(list.pop()!.key)
   }
 
-  function useAccount(account: string | undefined, isV2: boolean, by: string, at: number) {
+  function useAccount(account: string | undefined, isV2: boolean, by: string, at: number, hasChanged = false) {
     // A request can name the organization in front: `org_1/acct_1`
     const id = account?.split('/').at(-1)
     if (!isAccountId(id) || id.length > 80) return
     const index = accounts.findIndex(entry => entry.id === id)
     const entry = index < 0 ? { id, api: 'v1' as const } : accounts.splice(index, 1)[0]!
-    accounts.unshift({ ...entry, ...isV2 && { api: 'v2' }, lastUse: { at, by } })
+    accounts.unshift({ ...entry, ...isV2 && { api: 'v2' }, ...hasChanged && { state: undefined }, lastUse: { at, by } })
     accounts.length = Math.min(accounts.length, MAX_ENTRIES)
   }
 
   return {
     webhooks,
     requests,
-    /** The connected accounts this dev server has seen, the last used one first */
+    /** The connected accounts this dev server has seen, the last used or loaded one first */
     accounts,
-    /** What Stripe answered. Keeps the order, so nothing moves away from the mouse */
-    addAccount({ id, api, state }: StripeAccountReport) {
-      const index = accounts.findIndex(entry => entry.id === id)
-      const entry = { ...accounts[index], id, api, ...state && { state: { ...state, at: Date.now() } } }
-      if (index >= 0) accounts[index] = entry
-      else if (accounts.length < MAX_ENTRIES) accounts.push(entry)
+    /** What Stripe answered. A known account keeps its place, so nothing moves away from the mouse */
+    addAccounts(reports: StripeAccountReport[]) {
+      const added: AccountEntry[] = []
+      for (const { id, api, state } of reports) {
+        const index = accounts.findIndex(entry => entry.id === id)
+        const entry = { ...accounts[index], id, api, ...state && { state: { ...state, at: Date.now() } } }
+        if (index >= 0) accounts[index] = entry
+        else added.push(entry)
+      }
+      accounts.unshift(...added)
+      accounts.length = Math.min(accounts.length, MAX_ENTRIES)
       onChange()
     },
     get server() {
@@ -104,7 +109,8 @@ export function createState(onChange: () => void) {
         const { v: _v, kind: _kind, body, ...entry } = message
         if (body !== undefined) bodies.set(key, body)
         push(webhooks, { ...entry, path: cleanPath(entry.path), key })
-        useAccount(entry.account, !!entry.type?.startsWith('v2.core.account'), `webhook ${webhooks[0]!.type}`, entry.at)
+        const [isAboutAccount, v2] = /^(v2\.core\.)?account[.[]/.exec(entry.type ?? '') ?? []
+        useAccount(entry.account, !!v2, `webhook ${webhooks[0]!.type}`, entry.at, !!isAboutAccount)
       }
       else {
         return

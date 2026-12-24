@@ -114,7 +114,11 @@ function splitMessage(code: StripeErrorCode, message: string): [problem: string,
   return [before!.split(`${code}: `).at(-1)!, after]
 }
 
-function overviewTab({ overview, listen }: PanelData): Node {
+/** Whether the tab Stripe CLI has a Start button */
+const canStart = ({ overview, cli }: PanelData) => !overview.readOnly && cli.routes.length > 0
+
+function overviewTab(data: PanelData): Node {
+  const { overview, listen } = data
   const { warnings, versions, webhookSecrets, routes, readOnly } = overview
   const secrets = Object.entries(webhookSecrets)
 
@@ -144,7 +148,7 @@ function overviewTab({ overview, listen }: PanelData): Node {
       row(secrets.map(([name, value]) => badge(`${name}: ${value}`, value === 'set' ? 'success' : 'default'))),
       muted(secrets.some(([, value]) => value === 'set')
         ? 'A secret proves that an event really comes from Stripe.'
-        : 'Stripe signs every event with a secret. While stripe listen runs in the tab Stripe CLI, you need none. If you run it in your own terminal, it prints the one for this computer: put it in your .env as NUXT_STRIPE_WEBHOOK_SECRETS_PLATFORM.'),
+        : `Stripe signs every event with a secret. ${canStart(data) ? 'While stripe listen runs in the tab Stripe CLI, you need none. ' : ''}If you run stripe listen in your own terminal, it prints the one for this computer: put it in your .env as NUXT_STRIPE_WEBHOOK_SECRETS_PLATFORM.`),
     ]),
 
     card('Webhook routes', routes.length
@@ -171,15 +175,16 @@ export default defineStripeWebhook({
 
 const rowsNote = (total: number) => total > MAX_ROWS ? [muted(`Showing the newest ${MAX_ROWS} of ${total}.`)] : []
 
-function webhooksTab({ webhooks, overview, listen, canReplay }: PanelData): Node {
+function webhooksTab(data: PanelData): Node {
+  const { webhooks, overview, listen, canReplay } = data
   if (!webhooks.length) {
     const commands = overview.routes.map(({ route }) => commandBlock(listen[route] ?? ''))
     return column([
       text('No webhooks yet', { variant: 'subheading' }),
       ...commands.length
         ? [
-            text('Press Start in the tab Stripe CLI. It sends the events of your Stripe test account to this app.'),
-            text(commands.length > 1 ? 'Or run these commands, each in its own terminal:' : 'Or run this command in a second terminal:'),
+            ...canStart(data) ? [text('Press Start in the tab Stripe CLI, or use your own terminal.')] : [],
+            text(`${commands.length > 1 ? 'These commands, each in its own terminal, send' : 'This command, in a second terminal, sends'} the events of your Stripe test account to this app:`),
             ...commands,
             muted('Then make a test payment, and the event shows up here with the result of your handler.'),
           ]
@@ -281,6 +286,7 @@ const date = (at: number) => new Date(at).toLocaleDateString('en-GB', { day: 'nu
 const yesNo = (value: boolean) => value ? 'yes' : 'no'
 
 function connectTab({ accounts, connect: { busy, error, linkOf }, overview: { readOnly } }: PanelData): Node {
+  const errorOf = (name: string) => error?.name === name ? [errorBlock(error.text)] : []
   const load = readOnly
     ? [muted(`Read only: Stripe is not asked for an account, because ${readOnly}.`)]
     : [
@@ -289,7 +295,8 @@ function connectTab({ accounts, connect: { busy, error, linkOf }, overview: { re
           button('Load v2 accounts', 'load-accounts', { api: 'v2' }, { loading: busy.has('accounts v2') }),
           muted('Asks Stripe for the first 10 connected accounts.'),
         ], { padding: 4 }),
-        ...error ? [errorBlock(error)] : [],
+        ...errorOf('accounts v1'),
+        ...errorOf('accounts v2'),
       ]
   if (!accounts.length) {
     return column([
@@ -321,6 +328,8 @@ function connectTab({ accounts, connect: { busy, error, linkOf }, overview: { re
           cell(widths[3]!, muted(state ? yesNo(state.payouts) : '')),
           cell(widths[4]!, readOnly ? text('') : button(state ? 'Load again' : 'Load state', 'load-account', { id }, { loading: busy.has(`account ${id}`) })),
         ], { gap: 12, wrap: false }),
+        ...errorOf(`account ${id}`),
+        ...errorOf(`link ${id}`),
         ...state?.requirements.length
           ? [column([
               text(`Stripe still needs${state.deadline ? ` until ${date(state.deadline)}` : ''}:`),
@@ -352,10 +361,11 @@ const LISTENING: Record<'stopped' | CliListener['status'], Color> = {
 
 const TRIGGERED: Record<CliTrigger['status'], Color> = { running: 'info', done: 'success', failed: 'danger' }
 
-function cliTab({ cli, listen, accounts, overview: { readOnly } }: PanelData): Node {
+function cliTab({ cli, listen, accounts, overview: { readOnly, routes } }: PanelData): Node {
   if (readOnly) return column([text('Stripe CLI', { variant: 'subheading' }), text(`The Stripe CLI cannot be started here, because ${readOnly}.`)])
 
   const { lastTrigger } = cli
+  const others = routes.filter(({ route }) => !cli.routes.some(other => other.route === route))
   return column([
     ...cli.isInstalled
       ? []
@@ -366,23 +376,28 @@ function cliTab({ cli, listen, accounts, overview: { readOnly } }: PanelData): N
 
     card('Receive events', [
       text('Sends the events of your Stripe test account to this app. The app accepts them without a signing secret in your .env, as long as the command runs here.'),
-      ...cli.routes.length
-        ? cli.routes.map(({ route, status = 'stopped' as const, reason }) => column([
-            row([
-              text(route, { variant: 'code' }),
-              badge(status, LISTENING[status]),
-              status === 'starting' || status === 'listening'
-                ? button('Stop', 'cli-stop', { route })
-                : button('Start', 'cli-start', { route }, { disabled: !cli.isInstalled }),
-            ]),
-            ...reason ? [errorBlock(reason)] : [],
-            commandBlock(listen[route] ?? ''),
-          ]))
-        : [noRoutes()],
+      ...cli.routes.map(({ route, status = 'stopped' as const, reason }) => column([
+        row([
+          text(route, { variant: 'code' }),
+          badge(status, LISTENING[status]),
+          status === 'starting' || status === 'listening'
+            ? button('Stop', 'cli-stop', { route })
+            : button('Start', 'cli-start', { route }, { disabled: !cli.isInstalled }),
+        ]),
+        ...reason ? [errorBlock(reason)] : [],
+        commandBlock(listen[route] ?? ''),
+        ...status === 'listening' ? [muted('Ends when you change nuxt.config.ts. Then reload this page and press Start again.')] : [],
+      ])),
+      ...others.map(({ route }) => column([
+        text(route, { variant: 'code' }),
+        muted('This path has a variable part. Run the command in your own terminal, with a real address:'),
+        commandBlock(listen[route] ?? ''),
+      ])),
+      ...routes.length ? [] : [noRoutes()],
     ]),
 
     card('Create a test event', [
-      text('Runs stripe trigger. This creates real test data in your Stripe test account, and an event arrives only while one of the commands above is listening.'),
+      text('Runs stripe trigger. This creates real test data in your Stripe test account, and an event only arrives when a running command above forwards it.'),
       row([
         { type: 'Select', props: { label: 'Event', native: true, options: cli.events.map(value => ({ value, label: value })), value: { $bindState: '/trigger/type' } } },
         { type: 'Select', props: {

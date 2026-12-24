@@ -15,7 +15,7 @@ export const needsOnboarding = ({ api, state }: AccountEntry) =>
 
 export function createConnect({ state, actions, appUrl, onChange }: {
   state: DevtoolsState
-  actions: Pick<DevtoolsActions, 'request' | 'assertAllowed'>
+  actions: Pick<DevtoolsActions, 'request'>
   /** Where the onboarding sends the person back to */
   appUrl: () => string
   onChange: () => void
@@ -24,7 +24,7 @@ export function createConnect({ state, actions, appUrl, onChange }: {
   // whoever has the link can enter identity and bank details
   const links = new Map<string, { account: string, url: string, timer: NodeJS.Timeout }>()
   const busy = new Set<string>()
-  let error: string | undefined
+  let error: { name: string, text: string } | undefined
 
   function removeLink(id: string) {
     clearTimeout(links.get(id)?.timer)
@@ -33,7 +33,6 @@ export function createConnect({ state, actions, appUrl, onChange }: {
 
   /** Ignores a second click while the first one waits for Stripe */
   async function once(name: string, run: () => Promise<void>) {
-    actions.assertAllowed()
     if (busy.has(name)) return
     busy.add(name)
     error = undefined
@@ -43,7 +42,7 @@ export function createConnect({ state, actions, appUrl, onChange }: {
     }
     catch (cause) {
       // Not thrown: the DevTools would show it above all tabs, until the next action fails
-      error = redact(cause instanceof Error ? cause.message : String(cause))
+      error = { name, text: redact(cause instanceof Error ? cause.message : String(cause)) }
     }
     finally {
       busy.delete(name)
@@ -59,7 +58,7 @@ export function createConnect({ state, actions, appUrl, onChange }: {
 
   return {
     busy,
-    /** Of the last click */
+    /** Of the last click. `name` is the one that `busy` had */
     get error() {
       return error
     },
@@ -73,13 +72,13 @@ export function createConnect({ state, actions, appUrl, onChange }: {
     loadAccounts: (api: unknown) => once(`accounts ${api}`, async () => {
       if (api !== 'v1' && api !== 'v2') throw new Error('`api` has to be v1 or v2.')
       const { accounts = [] } = await actions.request({ kind: 'accounts', api })
-      for (const account of accounts) state.addAccount(account)
+      state.addAccounts(accounts)
       if (!accounts.length) throw new Error(`Stripe has no ${api} accounts for this key.`)
     }),
 
     loadAccount: (id: unknown) => once(`account ${id}`, async () => {
       const { api, id: account } = find(id)
-      for (const report of (await actions.request({ kind: 'accounts', api, account })).accounts ?? []) state.addAccount(report)
+      state.addAccounts((await actions.request({ kind: 'accounts', api, account })).accounts ?? [])
     }),
 
     createLink: (id: unknown) => once(`link ${id}`, async () => {

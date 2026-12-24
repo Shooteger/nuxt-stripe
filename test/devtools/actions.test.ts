@@ -124,7 +124,7 @@ describe('when events can only be read', () => {
     const lastUse = { time: '1970-01-01T00:00:00.000Z', by: 'GET /v1/balance' }
 
     expect(await tools.get('nuxt-stripe:accounts')!({})).toEqual([{ id: 'acct_1', api: 'v1', lastUse, state: undefined }])
-    state.addAccount({ id: 'acct_1', api: 'v1', state: { status: 'restricted', charges: false, payouts: false, requirements: ['external_account'], deadline: 0 } })
+    state.addAccounts([{ id: 'acct_1', api: 'v1', state: { status: 'restricted', charges: false, payouts: false, requirements: ['external_account'], deadline: 0 } }])
     expect(await tools.get('nuxt-stripe:accounts')!({})).toMatchObject([{ lastUse, state: { status: 'restricted', requirements: ['external_account'], loaded: expect.any(String) } }])
     expect(signed).toEqual([])
   })

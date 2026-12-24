@@ -94,7 +94,7 @@ export function registerAgentTools(host: AgentHost, state: DevtoolsState, action
   host.registerTool({
     id: 'nuxt-stripe:accounts',
     title: 'Stripe connected accounts',
-    description: 'Lists the connected accounts this dev server has seen in webhooks and requests, the last used one first. `state` is only there when the developer has loaded it in the panel, and is as old as `loaded`. Does not contact Stripe.',
+    description: 'Lists the connected accounts this dev server has seen in webhooks and requests, the last used or loaded one first. `state` is only there when the developer has loaded it in the panel, and is as old as `loaded`. Does not contact Stripe.',
     safety: 'read',
     inputSchema: { type: 'object', properties: { limit: limitSchema } },
     handler: args => state.accounts

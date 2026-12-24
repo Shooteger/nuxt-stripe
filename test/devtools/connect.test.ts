@@ -9,9 +9,9 @@ afterEach(() => void vi.useRealTimers())
 
 function start({ expiresIn = 300_000 } = {}) {
   const state = createState(() => {})
-  state.addAccount({ id: 'acct_1', api: 'v1', state: { status: 'restricted', charges: false, payouts: false, requirements: [] } })
+  state.addAccounts([{ id: 'acct_1', api: 'v1', state: { status: 'restricted', charges: false, payouts: false, requirements: [] } }])
   const request = vi.fn(async (_question: object): Promise<object> => ({ link: { url: URL, expiresAt: Date.now() + expiresIn } }))
-  const connect = createConnect({ state, actions: { request: request as never, assertAllowed: () => {} }, appUrl: () => 'http://localhost:3000/', onChange: () => {} })
+  const connect = createConnect({ state, actions: { request: request as never }, appUrl: () => 'http://localhost:3000/', onChange: () => {} })
 
   function open(url: string | undefined, { method = 'GET', headers = { 'sec-fetch-dest': 'document' } }: { method?: string, headers?: Record<string, string> } = {}) {
     let answer = { status: 0, headers: {} as Record<string, string> }
@@ -94,11 +94,24 @@ describe('a click', () => {
     expect(request).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['of the v2 API', { api: 'v2', state: { status: 'restricted', charges: false, payouts: false, requirements: [] } }],
+    ['that needs nothing', { api: 'v1', state: { status: 'verified', charges: true, payouts: true, requirements: [] } }],
+    ['with an unknown state', { api: 'v1' }],
+  ] as const)('creates no onboarding link for an account %s', async (_, account) => {
+    const { state, request, connect } = start()
+    state.addAccounts([{ id: 'acct_2', ...account } as never])
+    await connect.createLink('acct_2')
+
+    expect(connect.error!.text).toContain('needs no onboarding link')
+    expect(request).not.toHaveBeenCalled()
+  })
+
   it('shows an error until the next click', async () => {
     const { request, connect } = start()
     request.mockRejectedValueOnce(new Error('No such account for sk_test_abcdefghijkl'))
     await connect.loadAccount('acct_1')
-    expect(connect.error).toBe('No such account for sk_***')
+    expect(connect.error).toEqual({ name: 'account acct_1', text: 'No such account for sk_***' })
 
     request.mockResolvedValue({ accounts: [] })
     await connect.loadAccount('acct_1')

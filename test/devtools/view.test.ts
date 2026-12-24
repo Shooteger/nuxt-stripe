@@ -114,6 +114,38 @@ describe('buildPanel', () => {
     expect(links).not.toContain('/link')
   })
 
+  it('shows the error of an account next to it', () => {
+    const accounts: PanelData['accounts'] = [{ id: 'acct_1', api: 'v1' }, { id: 'acct_2', api: 'v1' }]
+    const { elements } = build({ accounts, connect: { ...connect, error: { name: 'account acct_1', text: 'No such account' } } })
+    const shown = Object.values(elements).flatMap(({ props }) => [props.text, props.code]).filter(text => ['acct_1', 'acct_2', 'No such account'].includes(text as string))
+
+    expect(shown).toEqual(['acct_1', 'No such account', 'acct_2'])
+  })
+
+  const dynamic = { ...overview.routes[0]!, route: '/api/:tenant/webhook', exact: false }
+
+  it('shows the command for a route with a variable part, which cannot be started here', () => {
+    const { texts, code, buttons } = build({
+      overview: { ...overview, routes: [dynamic] },
+      listen: { [dynamic.route]: 'stripe listen --all-snapshot' },
+      cli: { ...cli, routes: [] },
+    })
+
+    expect(texts.join()).toContain('variable part')
+    expect(texts.join()).not.toContain('no webhook route yet')
+    // Overview, Webhooks and Stripe CLI
+    expect(code.filter(code => code === 'stripe listen --all-snapshot')).toHaveLength(3)
+    expect(buttons.filter(({ props }) => props.label === 'Start')).toEqual([])
+  })
+
+  it.each([
+    ['the panel is read only', { overview: { ...overview, webhookSecrets: { platform: 'missing' }, readOnly: 'the server uses a live key' } }],
+    ['the route has a variable part', { overview: { ...overview, webhookSecrets: { platform: 'missing' }, routes: [dynamic] }, cli: { ...cli, routes: [] } }],
+  ] as [string, Partial<PanelData>][])('does not send people to the tab Stripe CLI when %s', (_, data) => {
+    expect(build(data).texts.join()).not.toMatch(/tab Stripe CLI|Press Start/)
+    expect(build({ overview: { ...overview, webhookSecrets: { platform: 'missing' } } }).texts.join().match(/tab Stripe CLI/g)).toHaveLength(2)
+  })
+
   it('has a stop button while the Stripe CLI starts or listens, and no start button without it', () => {
     const routes = [{ route: '/a', status: 'starting' }, { route: '/b', status: 'listening' }, { route: '/c', status: 'failed', reason: 'x' }] as const
     expect(build({ cli: { ...cli, routes: [...routes] } }).actions).toEqual(expect.arrayContaining(['cli-stop', 'cli-stop', 'cli-start']))
