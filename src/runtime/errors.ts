@@ -1,10 +1,11 @@
 import { redactSecrets } from './utils/secretKey'
 
-/**
- * Every error and warning of this module. A code is never reused for another meaning.
- * `B`: module setup, `E`: server, `C`: browser. The texts have no period at the end.
- */
-export const ERRORS = {
+type Texts<Kind extends string> = Record<`NUXT_STRIPE_${Kind}${number}`, { cause: string, fix: string }>
+
+// The texts have no period at the end. A code is never reused for another meaning.
+
+/** `B`: module setup, `E`: server */
+const SETUP_AND_SERVER = {
   NUXT_STRIPE_B001: {
     cause: 'A secret (sk_, rk_ or whsec_) is in the public config, which is sent to every visitor',
     fix: 'Move it to `stripe.server` or NUXT_STRIPE_SECRET_KEY and roll the key. Only the publishable key (pk_) belongs in `stripe.client`',
@@ -142,7 +143,10 @@ export const ERRORS = {
     cause: 'A Stripe client was created while the files of the server were still loading',
     fix: 'Call `createServerStripe()` inside of a function, not at the top level of a file',
   },
+} satisfies Texts<'B' | 'E'>
 
+/** `C`: browser */
+const BROWSER = {
   NUXT_STRIPE_C001: {
     cause: 'No publishable key is configured',
     fix: 'Set NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY',
@@ -179,7 +183,10 @@ export const ERRORS = {
     cause: '`confirm()` was called without a valid `returnUrl`, for example as `@click="confirm"`',
     fix: 'Use `confirm({ returnUrl: \'/checkout/done\' })`',
   },
-} satisfies Record<`NUXT_STRIPE_${'B' | 'E' | 'C'}${number}`, { cause: string, fix: string }>
+} satisfies Texts<'C'>
+
+/** Every error and warning of this module. The browser does not get the texts it can never show */
+export const ERRORS = { ...(import.meta.client ? {} as typeof SETUP_AND_SERVER : SETUP_AND_SERVER), ...BROWSER }
 
 export type StripeErrorCode = keyof typeof ERRORS
 

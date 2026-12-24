@@ -283,6 +283,7 @@ async function checkBuild(output, host, cwd) {
   for (const path of await listFiles(join(cwd, '.output/public'))) {
     const content = await readFile(path, 'latin1')
     assert(!content.includes('sk_test_build'), `the secret key is in the public file ${path}`)
+    assert(!content.includes('No secret key is configured'), `the messages of the server are in the public file ${path}`)
     if (path.endsWith('.html') && content.includes('pk_test_build')) prerendered = true
   }
   assert(prerendered, 'the prerendered page does not contain the public config')
