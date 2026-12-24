@@ -369,6 +369,14 @@ describe.each(variants)('defineStripeWebhook ($variant)', ({ send, sendChunks, r
       expect(logs().includes('NUXT_STRIPE_E013')).toBe(outcome === 'skipped')
     })
 
+    it('runs nothing with a quoted live key, whose mode is not known', async () => {
+      setConfig({ secretKey: '\'sk_live_mode\'' })
+      const handler = vi.fn()
+
+      expect(await deliver({ on: { [TYPE]: handler } }, snapshotEvent({ livemode: false }))).toMatchObject({ status: 500 })
+      expect(handler).not.toHaveBeenCalled()
+    })
+
     it('answers 500 with a code only, and logs the cause without its data', async () => {
       const error = Object.assign(new Error('Card declined for pi_1_secret_abc', { cause: new Error('Inner sk_test_inner') }), {
         type: 'StripeCardError',
