@@ -53,10 +53,18 @@ describe.each([
 
     // Nitro has no app yet while its files still load
     it('says what to do when the client is created at the top level of a file', () => {
-      vi.spyOn(runtime, 'hooksOf').mockImplementation(() => {
+      const created = vi.fn()
+      runtime.hook('stripe:client', created)
+      const hooksOf = vi.spyOn(runtime, 'hooksOf').mockImplementation(() => {
         throw new ReferenceError('Cannot access \'nitroApp\' before initialization')
       })
       expect(() => createServerStripe()).toThrowError(/NUXT_STRIPE_E025/)
+      expect(() => createServerStripe()).toThrowError(/NUXT_STRIPE_E025/)
+
+      // The app has caught the error. The client of a request still has to go through the hook
+      hooksOf.mockRestore()
+      createServerStripe()
+      expect(created).toHaveBeenCalledTimes(1)
     })
 
     it('does not break the client when it throws or rejects', async () => {

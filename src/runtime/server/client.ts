@@ -38,7 +38,14 @@ export function platformClient(adapter: ServerAdapter, event?: StripeRequestEven
   const stripe = createClient(adapter, config, undefined)
   platformClients.set(id, stripe)
   if (platformClients.size > MAX_CLIENTS) platformClients.delete(platformClients.keys().next().value!)
-  adapter.callHookSync('stripe:client', { stripe, stripeAccount: undefined })
+  try {
+    adapter.callHookSync('stripe:client', { stripe, stripeAccount: undefined })
+  }
+  catch (error) {
+    // Otherwise the next call would get this client, which no hook has seen
+    platformClients.delete(id)
+    throw error
+  }
   return stripe
 }
 
