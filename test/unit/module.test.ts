@@ -264,6 +264,7 @@ describe('module setup', () => {
 
     it.each([
       ['a value that is no signing secret', { platform: 'sk_test_LEAK' }, 'platform'],
+      ['a placeholder', { platform: 'whsec_...' }, 'platform'],
       ['a name that has no env variable', { 'shop-two': '' }, 'shop-two'],
       ['a secret in the place of the name', { whsec_LEAK: '' }, 'whsec_***'],
       ['a list', ['whsec_LEAK'], '0'],

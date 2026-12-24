@@ -12,7 +12,7 @@ import type {
   StripeWebhookOptions,
   StripeWebhookOutcome,
 } from '../types'
-import { keyMode } from '../utils/keys'
+import { isWebhookSecret, keyMode } from '../utils/keys'
 import { redactSecrets } from '../utils/secretKey'
 import type { ServerAdapter } from './adapter'
 import { accountClient, platformClient, stripeConfig } from './client'
@@ -209,34 +209,33 @@ interface NamedSecret {
   value: string
 }
 
+const UNUSABLE = 'empty or not a signing secret'
 const warnedSecrets = new Set<string>()
 
 /**
- * The secrets a route accepts. A blank one never reaches the SDK: some versions accept a signature
- * that was made with an empty secret. No secret is an error, never "accept everything".
+ * The secrets a route accepts. Only what looks like one: a placeholder in the environment is known to
+ * everybody, and some versions of the SDK accept a signature that was made with an empty secret. No
+ * secret is an error, never "accept everything".
  */
 function usableSecrets({ webhookSecrets = {} }: PrivateStripeConfig, names: readonly string[] | undefined): NamedSecret[] {
-  const value = (name: string) => {
-    const secret = Object.hasOwn(webhookSecrets, name) ? webhookSecrets[name] : undefined
-    return typeof secret === 'string' ? secret.trim() : ''
+  const missing = names?.filter(name => !Object.hasOwn(webhookSecrets, name))
+  if (missing?.length) throw new NuxtStripeError('NUXT_STRIPE_E010', { 'not in `webhookSecrets`': missing.join(', ') })
+
+  const accepted = names ?? Object.keys(webhookSecrets).filter(name => String(webhookSecrets[name] ?? '').trim())
+  const secrets: NamedSecret[] = []
+  const unusable: string[] = []
+  for (const name of accepted) {
+    const secret = webhookSecrets[name]
+    if (isWebhookSecret(secret)) secrets.push({ name, value: secret.trim() })
+    else unusable.push(name)
   }
-  const withValue = (list: readonly string[]) => list.map(name => ({ name, value: value(name) })).filter(secret => secret.value)
+  if (!names && secrets.length > 1) throw new NuxtStripeError('NUXT_STRIPE_E010', { 'more than one is set': secrets.map(({ name }) => name).join(', ') })
+  if (!secrets.length) throw new NuxtStripeError('NUXT_STRIPE_E010', unusable.length ? { [UNUSABLE]: unusable.join(', ') } : undefined)
 
-  if (!names) {
-    const secrets = withValue(Object.keys(webhookSecrets))
-    if (secrets.length === 1) return secrets
-    throw new NuxtStripeError('NUXT_STRIPE_E010', secrets.length ? { 'more than one is set': secrets.map(({ name }) => name).join(', ') } : undefined)
-  }
-
-  const missing = names.filter(name => !Object.hasOwn(webhookSecrets, name))
-  if (missing.length) throw new NuxtStripeError('NUXT_STRIPE_E010', { 'not in `webhookSecrets`': missing.join(', ') })
-  const secrets = withValue(names)
-  if (!secrets.length) throw new NuxtStripeError('NUXT_STRIPE_E010', { empty: names.join(', ') })
-
-  for (const name of names) {
-    if (value(name) || warnedSecrets.has(name)) continue
+  for (const name of unusable) {
+    if (warnedSecrets.has(name)) continue
     warnedSecrets.add(name)
-    console.warn(formatStripeMessage('NUXT_STRIPE_E010', { empty: name }))
+    console.warn(formatStripeMessage('NUXT_STRIPE_E010', { [UNUSABLE]: name }))
   }
   return secrets
 }

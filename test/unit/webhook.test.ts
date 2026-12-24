@@ -244,7 +244,7 @@ describe.each(variants)('defineStripeWebhook ($variant)', ({ send, sendChunks, r
       ['no secret has a value', { webhookSecrets: { platform: '', connect: ' ' } }, undefined, 'NUXT_STRIPE_WEBHOOK_SECRETS_<NAME>'],
       ['there are no secrets', { webhookSecrets: undefined }, undefined, 'NUXT_STRIPE_WEBHOOK_SECRETS_<NAME>'],
       ['several have a value and the route names none', { webhookSecrets: three }, undefined, 'more than one is set: platform, connect, reports'],
-      ['the listed one is blank', { webhookSecrets: { platform: PLATFORM, connect: ' \n' } }, ['connect'], 'empty: connect'],
+      ['the listed one is blank', { webhookSecrets: { platform: PLATFORM, connect: ' \n' } }, ['connect'], '(empty or not a signing secret: connect)'],
       ['a listed one does not exist', { webhookSecrets: three }, ['platform', 'conect'], 'not in `webhookSecrets`: conect'],
       ['a listed one is a name of the prototype', { webhookSecrets: three }, ['constructor'], 'not in `webhookSecrets`: constructor'],
       ['the list is empty', { webhookSecrets: three }, [], 'NUXT_STRIPE_E010'],
@@ -260,6 +260,19 @@ describe.each(variants)('defineStripeWebhook ($variant)', ({ send, sendChunks, r
       expect(hooks.map(([name, payload]) => [name, payload.outcome, payload.id])).toEqual([['stripe:webhook:error', 'failed', undefined], ['stripe:webhook', 'failed', undefined]])
     })
 
+    // `docker --env-file` keeps quotes, a template prints `undefined`, and people copy the example of the docs
+    it.each(['\'\'', '""', 'undefined', '0', 'changeme', '\u200B', 'whsec_', '\'whsec_\'', 'whsec_...'])('never accepts the placeholder %s as a secret', async (placeholder) => {
+      setConfig({ webhookSecrets: { platform: PLATFORM, connect: placeholder } })
+      const handler = vi.fn()
+      const forged = (secrets?: string[]) => deliver({ secrets, on: { [TYPE]: handler } }, snapshotEvent({ account: 'acct_victim' }), { secret: placeholder })
+
+      expect(await forged(['platform', 'connect'])).toMatchObject({ status: 400 })
+      expect(await forged()).toMatchObject({ status: 400 })
+      expect(await forged(['connect'])).toMatchObject({ status: 500, body: { code: 'NUXT_STRIPE_E010' } })
+      expect(handler).not.toHaveBeenCalled()
+      expect(logs()).toContain('connect')
+    })
+
     it('ignores a blank secret next to a usable one and warns once', async () => {
       // A name for each variant: the warning is given once per process
       const name = `blank${variants.findIndex(variant => variant.send === send)}`
@@ -268,7 +281,7 @@ describe.each(variants)('defineStripeWebhook ($variant)', ({ send, sendChunks, r
 
       expect(await deliver(options)).toMatchObject({ status: 200 })
       expect(await deliver(options)).toMatchObject({ status: 200 })
-      expect(logs().split(`(empty: ${name})`)).toHaveLength(2)
+      expect(logs().split(`(empty or not a signing secret: ${name})`)).toHaveLength(2)
       for (const secret of ['', ' ']) expect(await deliver(options, undefined, { secret })).toMatchObject({ status: 400 })
     })
 

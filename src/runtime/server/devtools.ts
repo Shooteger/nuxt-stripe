@@ -2,7 +2,7 @@ import type { BroadcastChannel } from 'node:worker_threads'
 import Stripe from 'stripe'
 import type { StripeErrorCode } from '../errors'
 import type { StripeRequestHook, StripeWebhookHook } from '../types'
-import { keyMode } from '../utils/keys'
+import { isWebhookSecret, keyMode } from '../utils/keys'
 import type { ServerAdapter } from './adapter'
 
 /** Server to DevTools. Core code sends `request` and `webhook` through the function under SINK */
@@ -12,7 +12,7 @@ export type StripeDevtoolsMessage =
     kind: 'config'
     at: number
     mode: 'test' | 'live' | 'unknown' | 'none'
-    /** Names of the webhook secrets that have a value */
+    /** Names of the webhook secrets that can be used */
     secretNames: string[]
     /** Prefix and last four characters */
     maskedKeys: { secret?: string, publishable?: string }
@@ -65,8 +65,8 @@ export async function setupDevtoolsChannel(adapter: ServerAdapter): Promise<void
   function read() {
     const { stripe, public: publicConfig } = adapter.config() as { stripe?: StripeConfig, public?: { stripe?: { publishableKey?: string } } }
     const secrets = Object.entries(stripe?.webhookSecrets ?? {})
-      .map(([source, secret]) => [source, String(secret ?? '').trim()] as const)
-      .filter(([, secret]) => secret)
+      .filter(([, secret]) => isWebhookSecret(secret))
+      .map(([source, secret]) => [source, secret.trim()] as const)
     return {
       mode: stripe?.secretKey?.trim() ? keyMode(stripe.secretKey) ?? 'unknown' : 'none',
       secrets,
