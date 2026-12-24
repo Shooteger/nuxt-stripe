@@ -289,4 +289,9 @@ describe.each(['node', 'fetch'])('requests with the %s client', (type) => {
     expect(other.requests).toEqual([])
     await other.close()
   })
+
+  it('may be sent to an IPv6 address', async () => {
+    // Nobody listens there. A blocked request has an answer
+    await expect(create().getApiField('httpClient').makeRequest('::1', '1', '/v1/balance', 'GET', {}, '', 'http', 1000)).rejects.toThrowError()
+  })
 })

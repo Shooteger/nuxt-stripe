@@ -86,9 +86,9 @@ function guardedHttpClient(locked: string | undefined, report: (request: StripeR
   return {
     getClientName: () => inner.getClientName(),
     async makeRequest(...args) {
-      const [host, , path, method, headers, body] = args
+      const [, , path, method, headers, body] = args
       const start = Date.now()
-      const code = findViolation(locked, host, path, headers, body)
+      const code = findViolation(locked, path, headers, body)
 
       let response: HttpResponse | undefined
       try {
@@ -139,18 +139,13 @@ function hasAccountParam(body: unknown): boolean {
   return 'stripeAccount' in params || 'stripeContext' in params
 }
 
-function staysOnHost(host: string, path: string): boolean {
-  try {
-    const base = `https://${host}`
-    return path.startsWith('/') && new URL(path, base).host === new URL(base).host
-  }
-  catch {
-    return false
-  }
+function staysOnHost(path: string): boolean {
+  const base = 'https://stripe.invalid'
+  return path.startsWith('/') && URL.canParse(path, base) && new URL(path, base).origin === base
 }
 
-function findViolation(locked: string | undefined, host: string, path: string, headers: object, body: unknown): StripeErrorCode | undefined {
-  if (!staysOnHost(host, path)) return 'NUXT_STRIPE_E019'
+function findViolation(locked: string | undefined, path: string, headers: object, body: unknown): StripeErrorCode | undefined {
+  if (!staysOnHost(path)) return 'NUXT_STRIPE_E019'
   if (ACCOUNT_PARAM.test(path) || hasAccountParam(body)) return 'NUXT_STRIPE_E005'
   if (!locked) return undefined
 
