@@ -78,6 +78,12 @@ describe('DevTools', { timeout: 90_000 }, () => {
     expect((await send('tools/list', {}, { 'origin': 'http://127.0.0.1:1', 'content-type': 'text/plain' })).status).toBe(415)
   })
 
+  it('warns about a secret key with other text around it', async () => {
+    const { config } = await dev({ NUXT_STRIPE_SECRET_KEY: `Bearer ${TEST_KEY}` })
+
+    expect(await config()).toMatchObject({ mode: 'unknown', warnings: [{ code: 'NUXT_STRIPE_E002' }] })
+  })
+
   it('sends a signed event to the webhook route and returns the result', async () => {
     const { call, tools } = await dev({ NUXT_STRIPE_SECRET_KEY: TEST_KEY, NUXT_STRIPE_WEBHOOK_SECRETS_PLATFORM: 'whsec_platform_secret' })
     await vi.waitFor(async () => expect(await tools()).toContain('nuxt-stripe_trigger'))

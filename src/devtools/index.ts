@@ -8,7 +8,7 @@ import { version } from '../../package.json'
 import { stripeMessage } from '../runtime/errors'
 import type { StripeErrorCode, StripeWarning } from '../runtime/errors'
 import type { StripeDevtoolsMessage } from '../runtime/server/devtools'
-import { isWrongSecretKey, modeMismatch } from '../runtime/utils/keys'
+import { modeMismatch } from '../runtime/utils/keys'
 import { findWebhookRoutes } from '../webhook-routes'
 import type { StripeWebhookRoute } from '../webhook-routes'
 import { createActions, readOnlyReason, replayRoute, routePath } from './actions'
@@ -92,7 +92,7 @@ export function setupDevtools(
     const found: StripeWarning[] = [...warnings]
     const add = (code: StripeErrorCode, details?: Record<string, string>) => found.push({ code, message: stripeMessage(code, details) })
     if (report?.mode === 'none') add('NUXT_STRIPE_E001')
-    if (isWrongSecretKey(secret)) add('NUXT_STRIPE_E002')
+    if (report?.isWrongKey) add('NUXT_STRIPE_E002')
     const mismatch = modeMismatch(secret, publishable)
     if (mismatch && !warnings.some(({ code }) => code === 'NUXT_STRIPE_B003')) add('NUXT_STRIPE_E007', mismatch)
 

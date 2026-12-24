@@ -2,7 +2,7 @@ import type { BroadcastChannel } from 'node:worker_threads'
 import Stripe from 'stripe'
 import type { StripeErrorCode } from '../errors'
 import type { StripeRequestHook, StripeWebhookHook } from '../types'
-import { isWebhookSecret, keyMode } from '../utils/keys'
+import { isWebhookSecret, isWrongSecretKey, keyMode } from '../utils/keys'
 import type { ServerAdapter } from './adapter'
 
 /** Server to DevTools. Core code sends `request` and `webhook` through the function under SINK */
@@ -12,6 +12,8 @@ export type StripeDevtoolsMessage =
     kind: 'config'
     at: number
     mode: 'test' | 'live' | 'unknown' | 'none'
+    /** Checked here: the masked key does not show the text around it */
+    isWrongKey: boolean
     /** Names of the webhook secrets that can be used */
     secretNames: string[]
     /** Prefix and last four characters */
@@ -115,6 +117,7 @@ export async function setupDevtoolsChannel(adapter: ServerAdapter): Promise<void
     kind: 'config',
     at: Date.now(),
     mode,
+    isWrongKey: isWrongSecretKey(secretKey),
     secretNames: secrets.map(([source]) => source),
     maskedKeys: { secret: maskKey(secretKey), publishable: maskKey(publishableKey) },
     stripeVersion: Stripe.PACKAGE_VERSION,

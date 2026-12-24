@@ -38,7 +38,7 @@ function start({ mode = 'test', ...changes }: Partial<Setup> & { mode?: string }
     ...changes,
   }
   const state = createState(() => {})
-  state.add({ v: 1, kind: 'config', at: 1, mode: mode as 'test', secretNames: ['platform'], maskedKeys: {}, stripeVersion: '1', apiVersion: '1' })
+  state.add({ v: 1, kind: 'config', at: 1, mode: mode as 'test', isWrongKey: false, secretNames: ['platform'], maskedKeys: {}, stripeVersion: '1', apiVersion: '1' })
 
   const signed: StripeDevtoolsSignRequest[] = []
   const actions = createActions({ state, setup: () => setup, send: (message) => {
