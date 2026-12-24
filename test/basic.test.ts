@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, describe, it, expect } from "vitest";
 import { setup, $fetch, fetch, startServer, getServerLogs } from "@nuxt/test-utils";
 import type { NuxtConfig } from "@nuxt/schema";
+import { version } from "../package.json";
 import { startStripeMock } from "./utils/stripeMock";
 
 describe("@shooteger/nuxt-stripe Module", async () => {
@@ -126,6 +127,7 @@ describe("@shooteger/nuxt-stripe Module", async () => {
       expect(await mod.getMeta?.()).toMatchObject({
         name: "@shooteger/nuxt-stripe",
         configKey: "stripe",
+        version,
       });
     });
   });
@@ -146,6 +148,14 @@ describe("@shooteger/nuxt-stripe Module", async () => {
 
       expect(response.status).toBe(500);
       await expect.poll(() => getServerLogs().join("\n")).toContain("NUXT_STRIPE_SECRET_KEY");
+    });
+
+    it("does not start with a secret key in NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY", async () => {
+      await expect(startServer({ env: { NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: "sk_test_swapped" } })).rejects.toThrow();
+
+      const logs = getServerLogs().join("\n");
+      expect(logs).toContain("NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY is a secret key");
+      expect(logs).not.toContain("sk_test_swapped");
     });
   });
 });

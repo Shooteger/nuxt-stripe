@@ -407,7 +407,7 @@ describe('useClientStripe', () => {
       expect(await composable.loadStripe('pk_test_other')).toBeInstanceOf(FakeStripe)
     })
 
-    it.each(['sk_live_abc', 'sk_test_abc', 'rk_live_abc'])('refuses to load Stripe.js with a secret key (%s)', async (secret) => {
+    it.each(['sk_live_abc', 'sk_test_abc', 'rk_live_abc', ' sk_live_abc', 'whsec_abc'])('refuses to load Stripe.js with a secret key (%s)', async (secret) => {
       const error = vi.spyOn(console, 'error').mockImplementation(() => {})
       const composable = await mountHarness()
 
@@ -415,6 +415,23 @@ describe('useClientStripe', () => {
       expect(stripeJs.loadStripe).not.toHaveBeenCalled()
       expect(error).toHaveBeenCalledWith(expect.stringContaining('secret key'))
       expect(composable.isLoading).toBe(false)
+    })
+
+    it('refuses to load Stripe.js when the configured key is a secret key', async () => {
+      const config = stripeConfig()
+      const key = config.publishableKey
+      config.publishableKey = 'sk_live_abc'
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+      try {
+        const composable = await mountHarness()
+
+        expect(await composable.loadStripe()).toBeNull()
+        expect(stripeJs.loadStripe).not.toHaveBeenCalled()
+        expect(error).toHaveBeenCalledWith(expect.stringContaining('secret key'))
+      }
+      finally {
+        config.publishableKey = key
+      }
     })
 
     it('warns for an empty string key instead of falling back to the configured one', async () => {
