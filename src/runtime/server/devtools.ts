@@ -113,7 +113,8 @@ export async function setupDevtoolsChannel(adapter: ServerAdapter): Promise<void
 
     const own = secrets.filter(([name]) => source === undefined || name === source).map(([, secret]) => secret)
     const timestamp = Math.floor(Date.now() / 1000)
-    const signatures = await Promise.all([...own, ...listenSecrets]
+    // The secret of the CLI has no name, so with it a stored event could get another source
+    const signatures = await Promise.all((source && own.length ? own : [...own, ...listenSecrets])
       .map(async (secret) => {
         const header = await Stripe.webhooks.generateTestHeaderStringAsync({ payload: body, secret, timestamp })
         return header.slice(header.indexOf('v1='))

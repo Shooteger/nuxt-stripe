@@ -184,6 +184,22 @@ describe('setupDevtoolsChannel', () => {
     expect(error).not.toContain('abcdef')
   })
 
+  it('signs a stored event only with the secret it came with, also while the Stripe CLI runs', async () => {
+    await start(TEST_KEY)
+    channel.postMessage({ v: 1, kind: 'listen', secrets: ['whsec_cli'] })
+    const header = (await sign(EVENT, 'connect'))!['stripe-signature']!
+
+    expect(Stripe.webhooks.constructEvent(EVENT, header, SECRETS.connect).id).toBe('evt_1')
+    expect(() => Stripe.webhooks.constructEvent(EVENT, header, 'whsec_cli')).toThrow('signature')
+  })
+
+  it('explains a v2 account that is only a customer', async () => {
+    api.reply = () => ({ body: { id: 'acct_2', object: 'v2.core.account', requirements: null, configuration: { merchant: null, recipient: null } } })
+    await start(TEST_KEY)
+
+    expect((await ask({ kind: 'accounts', api: 'v2', account: 'acct_2' })).error).toContain('probably a customer')
+  })
+
   // Nuxt 5 starts a new server in the same process after a change of its code
   describe('after a new start in the same process', () => {
     it('asks Stripe once for a click', async () => {

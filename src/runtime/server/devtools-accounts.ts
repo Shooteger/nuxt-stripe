@@ -1,7 +1,7 @@
 import { getStripeAccountState } from './account-state'
 import type { ServerAdapter } from './adapter'
 import { platformClient } from './client'
-import type { StripeAccountLike, StripeAccountStatus } from '../types'
+import type { StripeAccountLike, StripeAccountStatus, StripeV2AccountLike } from '../types'
 
 export type StripeAccountApi = 'v1' | 'v2'
 
@@ -67,5 +67,10 @@ export async function readAccounts(adapter: ServerAdapter, api: StripeAccountApi
   if (!accounts) throw new Error('The installed version of stripe has no v2 accounts. Update stripe.')
   if (!id) return (await accounts.list({ limit: PAGE })).data.map(({ id }) => ({ id, api }))
   const account = await accounts.retrieve(id, { include: ['requirements', 'configuration.merchant', 'configuration.recipient'] })
+  const { closed, rejection, configuration } = account as unknown as StripeV2AccountLike
+  if (!closed && !rejection && !configuration?.merchant && !configuration?.recipient) {
+    // In v2, customers are accounts too
+    throw new Error('This account cannot take payments or receive transfers, it is probably a customer. So it has no state.')
+  }
   return [report(account as unknown as StripeAccountLike)]
 }
