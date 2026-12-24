@@ -50,7 +50,7 @@ describe('buildPanel', () => {
     const { code } = build({ listen: { '/api/webhook': command }, webhooks: webhooks({ outcome: 'failed', status: 500, code: 'NUXT_STRIPE_E015', error }) })
 
     expect(code).toHaveLength(2)
-    for (const line of code.flatMap(block => block.split('\n'))) expect(line.length).toBeLessThan(90)
+    for (const line of code.flatMap(block => block.split('\n'))) expect(line.length).toBeLessThanOrEqual(70)
     // What a shell does with a backslash at the end of a line
     expect(code[0]!.replaceAll('\\\n', '').replace(/ +/g, ' ')).toBe(command)
     expect(code[1]!.replace(/\s/g, '')).toBe(error.replace(/\s/g, ''))

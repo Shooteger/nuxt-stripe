@@ -39,8 +39,9 @@ const badge = (text: string, variant: Color = 'default'): Node => ({ type: 'Badg
 const card = (title: string, children: Node[]): Node => ({ type: 'Card', props: { title }, children: [column(children, { gap: 12 })] })
 const codeBlock = (code: string, language: string): Node => ({ type: 'CodeBlock', props: { code, language } })
 
-// A long line makes the whole panel wider than the window, and the DevTools cut that off
-const LINE = 72
+// A long line makes the whole panel wider than the window, and the DevTools cut that off. This many
+// characters fit into a window of 800 px
+const LINE = 68
 const errorBlock = (error: string) => codeBlock(error.replace(new RegExp(`.{1,${LINE}}(?:\\s|$)|.{${LINE}}`, 'g'), '$&\n').trim(), 'text')
 
 /** The same command in several lines, ready to copy into a shell */
@@ -49,7 +50,8 @@ function commandBlock(command: string): Node {
     ? command
     : command
         .replaceAll(' --', ' \\\n  --')
-        .replace(/[\w.,]{70,}/g, list => list.replace(/[\w.,]{1,70},\b/g, '$&\\\n'))
+        // The first line has `--events` in front
+        .replace(/[\w.,]{57,}/g, list => list.replace(/[\w.,]{1,55},\b/g, '$&\\\n'))
   return codeBlock(lines, 'bash')
 }
 
