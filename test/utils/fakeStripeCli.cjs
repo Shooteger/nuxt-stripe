@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Takes the place of the Stripe CLI, see stripeCli.ts. `listen` prints a signing secret and forwards
 // the events that `trigger` creates, signed like Stripe does it. Contacts nothing but the forward URL.
+const { spawnSync } = require('node:child_process')
 const { createHmac, randomUUID } = require('node:crypto')
 const { appendFileSync, existsSync, readFileSync } = require('node:fs')
 const { join } = require('node:path')
@@ -8,6 +9,12 @@ const { join } = require('node:path')
 const file = name => join(__dirname, name)
 const mode = readFileSync(file('mode'), 'utf8')
 const [command, ...args] = process.argv.slice(2)
+
+// The npm package @stripe/cli installs a script that starts the real program like this
+if (mode === 'npm' && !process.env.IS_PROGRAM) {
+  process.exit(spawnSync(process.execPath, process.argv.slice(1), { stdio: 'inherit', env: { ...process.env, IS_PROGRAM: '1' } }).status)
+}
+
 appendFileSync(file('calls'), `${JSON.stringify({ pid: process.pid, args: process.argv.slice(2), env: process.env })}\n`)
 
 function fail(message) {

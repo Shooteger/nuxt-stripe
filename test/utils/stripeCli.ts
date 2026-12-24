@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-export type FakeCliMode = 'ok' | 'refused' | 'silent' | 'noisy' | 'crash' | 'stubborn'
+export type FakeCliMode = 'ok' | 'refused' | 'silent' | 'noisy' | 'crash' | 'stubborn' | 'npm'
 
 export function isRunning(pid: number): boolean {
   try {

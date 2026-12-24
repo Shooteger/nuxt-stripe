@@ -91,16 +91,24 @@ test('a click on Start makes the app accept the events of the Stripe CLI, until 
   await expect(page.getByText('200 handled')).toHaveCount(2)
 
   // The worker of the server starts again after a change of its code
-  await writeFile(join(panel.dir, 'server/api/webhook.post.ts'), `${ROUTE}// changed\n`)
-  await expect.poll(() => panel.log().split('Nitro server built').length).toBe(3)
+  await writeFile(join(panel.dir, 'server/api/new.ts'), 'export default defineEventHandler(() => \'new\')\n')
+  // Until then, the old one answers
+  await expect.poll(async () => (await fetch(`${panel.url}/api/new`)).text()).toBe('new')
   await expect.poll(panel.send).toBe(200)
-  expect(panel.cli.calls().filter(({ args }) => args[0] === 'listen')).toHaveLength(1)
+  const listens = () => panel.cli.calls().filter(({ args }) => args[0] === 'listen')
+  expect(listens()).toHaveLength(1)
+
+  // The command has to follow the handlers
+  await writeFile(join(panel.dir, 'server/api/webhook.post.ts'), ROUTE.replace('on: {', 'on: { \'charge.failed\': () => {},'))
+  await expect.poll(() => listens().at(-1)!.args[2]).toBe('charge.failed,invoice.paid')
+  await expect.poll(() => isRunning(pid)).toBe(false)
+  await expect.poll(panel.send).toBe(200)
 
   await page.getByRole('tab', { name: 'Stripe CLI' }).click()
   await page.getByRole('button', { name: 'Stop' }).click()
   await expect(page.getByRole('button', { name: 'Start' })).toBeVisible()
   await expect.poll(panel.send).toBe(500)
-  await expect.poll(() => isRunning(pid)).toBe(false)
+  await expect.poll(() => isRunning(listens().at(-1)!.pid)).toBe(false)
 
   expect(await page.content()).not.toContain(CLI_SECRET)
   expect(panel.log()).not.toContain(CLI_SECRET)

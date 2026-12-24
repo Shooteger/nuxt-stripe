@@ -59,6 +59,17 @@ function describeExit(lines: string[], code: number | null): string {
   ].join(' ')
 }
 
+/** To the whole group: the `stripe` of the npm package is only a script that starts the real program */
+function signal(child: ChildProcess, name: NodeJS.Signals) {
+  if (process.platform === 'win32' || !child.pid) return child.kill(name)
+  try {
+    process.kill(-child.pid, name)
+  }
+  catch {
+    // Already gone
+  }
+}
+
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error)
 
 export function createCli(options: {
@@ -75,7 +86,7 @@ export function createCli(options: {
   /** All signing secrets in use, after every change */
   onSecrets: (secrets: string[]) => void
 }) {
-  type Listener = CliListener & { secret?: string, child?: ChildProcess }
+  type Listener = CliListener & { args: string[], secret?: string, child?: ChildProcess }
   const listeners = new Map<string, Listener>()
   const children = new Set<ChildProcess>()
   let lastTrigger: CliTrigger | undefined
@@ -89,25 +100,25 @@ export function createCli(options: {
 
   function kill(child: ChildProcess | undefined) {
     if (!child || !children.has(child)) return
-    child.kill()
-    const timer = setTimeout(() => child.kill('SIGKILL'), 3000)
+    signal(child, 'SIGTERM')
+    const timer = setTimeout(signal, 3000, child, 'SIGKILL')
     timer.unref()
     child.once('close', () => clearTimeout(timer))
   }
 
   // The last chance, nobody is there to try again later
-  const killAll = () => children.forEach(child => child.kill('SIGKILL'))
-  const signalHandlers = (['SIGINT', 'SIGTERM', 'SIGHUP'] as const).map(signal => [signal, () => {
+  const killAll = () => children.forEach(child => signal(child, 'SIGKILL'))
+  const signalHandlers = (['SIGINT', 'SIGTERM', 'SIGHUP'] as const).map(name => [name, () => {
     killAll()
     // Without our listener, the signal would have ended this process
-    if (!process.listenerCount(signal)) process.kill(process.pid, signal)
+    if (!process.listenerCount(name)) process.kill(process.pid, name)
   }] as const)
 
   function track(child: ChildProcess) {
     if (!children.size) {
       process.on('exit', killAll)
       // First, so that `listenerCount` still has the `once` listeners of others
-      for (const [signal, handler] of signalHandlers) process.prependOnceListener(signal, handler)
+      for (const [name, handler] of signalHandlers) process.prependOnceListener(name, handler)
     }
     children.add(child)
   }
@@ -115,7 +126,7 @@ export function createCli(options: {
   function untrack(child: ChildProcess) {
     if (!children.delete(child) || children.size) return
     process.off('exit', killAll)
-    for (const [signal, handler] of signalHandlers) process.off(signal, handler)
+    for (const [name, handler] of signalHandlers) process.off(name, handler)
   }
 
   async function prepare(): Promise<{ file: string, key: string }> {
@@ -132,7 +143,13 @@ export function createCli(options: {
   function launch({ file, key }: { file: string, key: string }, args: string[], onOutput?: (text: string) => void) {
     const env = Object.fromEntries(PASSED_ON.flatMap(name => process.env[name] === undefined ? [] : [[name, process.env[name]]]))
     // Not as `--api-key`: every user of the machine can see the arguments of a process
-    const child = spawn(file, args, { env: { ...env, STRIPE_API_KEY: key }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+    const child = spawn(file, args, {
+      env: { ...env, STRIPE_API_KEY: key },
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+      // Its own group, see `signal`
+      detached: process.platform !== 'win32',
+    })
     track(child)
 
     const tails = [child.stdout, child.stderr].map((stream) => {
@@ -160,7 +177,12 @@ export function createCli(options: {
     return { child, closed }
   }
 
-  return {
+  /** Whether an event of `stripe trigger` arrives at a route of the app */
+  const forwards = ({ status, args }: Listener, type: string, account: unknown) => status === 'listening'
+    && (!!account || !args.includes('--forward-connect-to'))
+    && args.some(arg => arg === '--all-snapshot' || arg.split(',').includes(type))
+
+  const cli = {
     /** Without the secret, this goes to the panel */
     listener(route: string): CliListener | undefined {
       const { status, reason } = listeners.get(route) ?? {}
@@ -178,7 +200,7 @@ export function createCli(options: {
       const args = routes[route]!
       if (['starting', 'listening'].includes(listeners.get(route)?.status ?? '')) return
 
-      const listener: Listener = { status: 'starting' }
+      const listener: Listener = { status: 'starting', args }
       listeners.set(route, listener)
       changed()
       // Somebody can press Stop at any time
@@ -186,7 +208,7 @@ export function createCli(options: {
       const fail = (reason: string) => {
         if (!isCurrent()) return
         kill(listener.child)
-        listeners.set(route, { status: 'failed', reason })
+        listeners.set(route, { status: 'failed', reason, args })
         changed()
       }
 
@@ -219,6 +241,17 @@ export function createCli(options: {
       listeners.delete(route as string)
       kill(listener.child)
       changed()
+    },
+
+    /** After a change of the code: a running command only knows the route and the events of its start */
+    update(): void {
+      const routes = options.routes()
+      for (const [route, { status, args }] of [...listeners]) {
+        const isGone = !Object.hasOwn(routes, route)
+        if (!isGone && (status === 'failed' || routes[route]!.join() === args.join())) continue
+        cli.stop(route)
+        if (!isGone) cli.start(route).catch(() => {})
+      }
     },
 
     stopAll(): void {
@@ -258,10 +291,13 @@ export function createCli(options: {
       catch (error) {
         reason = messageOf(error)
       }
-      Object.assign(current, { status: reason ? 'failed' : 'done', reason })
+      const status = reason ? 'failed' : 'done'
+      if (![...listeners.values()].some(listener => forwards(listener, type, account))) reason ??= 'No running command above forwards this event. It only arrives when stripe listen does it in your own terminal.'
+      Object.assign(current, { status, reason })
       options.onChange()
     },
   }
+  return cli
 }
 
 export type Cli = ReturnType<typeof createCli>

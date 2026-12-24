@@ -10,7 +10,7 @@ import { stripeMessage } from '../runtime/errors'
 import type { StripeErrorCode, StripeWarning } from '../runtime/errors'
 import type { StripeDevtoolsMessage, StripeDevtoolsRequest } from '../runtime/server/devtools'
 import { modeMismatch } from '../runtime/utils/keys'
-import { findWebhookRoutes } from '../webhook-routes'
+import { findWebhookRoutes, isDynamic } from '../webhook-routes'
 import type { StripeWebhookRoute } from '../webhook-routes'
 import { createActions, readOnlyReason, replayRoute, routePath } from './actions'
 import type { Setup } from './actions'
@@ -66,7 +66,7 @@ export function setupDevtools(
   const cli = createCli({
     assertAllowed: actions.assertAllowed,
     key: async () => (await actions.request({ kind: 'key' })).key ?? '',
-    routes: () => Object.fromEntries(routes.filter(({ exact }) => exact).map(route => [route.route, argsOf(route)])),
+    routes: () => Object.fromEntries(cliRoutes().map(route => [route.route, argsOf(route)])),
     events: triggerEvents,
     accounts: () => state.accounts.map(({ id }) => id),
     onChange: () => refresh(),
@@ -149,6 +149,8 @@ export function setupDevtools(
     return `${https ? 'https' : 'http'}://localhost:${address?.port ?? nuxt.options.devServer.port}`
   }
 
+  // The CLI needs a real address
+  const cliRoutes = () => routes.filter(({ route }) => !isDynamic(route))
   const argsOf = ({ file, route }: StripeWebhookRoute) => listenArgs(file, origin() + routePath(nuxt.options.app, route))
   const commands = () => Object.fromEntries(routes.map(route => [route.route, `stripe ${argsOf(route).join(' ')}`]))
 
@@ -158,6 +160,7 @@ export function setupDevtools(
   nuxt.hook('builder:watch', async (_event, path) => {
     if (!/\.[cm]?[jt]s$/.test(path)) return
     routes = await findWebhookRoutes(nuxt)
+    cli.update()
     refresh()
   })
 
@@ -182,7 +185,7 @@ export function setupDevtools(
         connect,
         cli: {
           isInstalled: !!findCli(),
-          routes: routes.filter(({ exact }) => exact).map(({ route }) => ({ route, ...cli.listener(route) })),
+          routes: cliRoutes().map(({ route }) => ({ route, ...cli.listener(route) })),
           events: triggerEvents(),
           lastTrigger: cli.lastTrigger,
         },

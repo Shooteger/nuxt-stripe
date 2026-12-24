@@ -24,12 +24,13 @@ afterEach(() => {
 function create({ mode = 'ok', key = KEY, allowed = true }: { mode?: FakeCliMode, key?: string | Promise<string>, allowed?: boolean } = {}) {
   fake.setMode(mode)
   const sent: string[][] = []
+  const routes: Record<string, string[]> = { '/api/webhook': ARGS, '/api/other': ARGS }
   const cli = createCli({
     assertAllowed: () => {
       if (!allowed) throw new Error('Not possible, because of a test.')
     },
     key: async () => key,
-    routes: () => ({ '/api/webhook': ARGS, '/api/other': ARGS }),
+    routes: () => routes,
     events: () => ['invoice.paid', 'bad event', '--live'],
     accounts: () => ['acct_1'],
     onChange: () => {},
@@ -40,7 +41,7 @@ function create({ mode = 'ok', key = KEY, allowed = true }: { mode?: FakeCliMode
     expect(cli.listener(route)?.status, cli.listener(route)?.reason).toBe(status)
     return cli.listener(route)?.reason ?? ''
   }, { timeout: 10_000 })
-  return { cli, sent, status }
+  return { cli, sent, status, routes }
 }
 
 describe('stripe listen', () => {
@@ -108,14 +109,17 @@ describe('stripe listen', () => {
 
   it('does not start after a stop that came first', async () => {
     let answer!: (key: string) => void
-    const { cli } = create({ key: new Promise(resolve => answer = resolve) })
+    const { cli, status } = create({ key: new Promise(resolve => answer = resolve) })
     const start = cli.start('/api/webhook')
     cli.stop('/api/webhook')
     answer(KEY)
     await start
+    // A process needs some time until it is in the list of calls
+    await cli.start('/api/other')
+    await status('listening', '/api/other')
 
     expect(cli.listener('/api/webhook')).toBeUndefined()
-    expect(fake.calls()).toEqual([])
+    expect(fake.calls()).toHaveLength(1)
   })
 
   it('finds the program only in absolute folders of PATH', async () => {
@@ -174,6 +178,56 @@ describe('stripe listen', () => {
     })
   })
 
+  it('ends the program behind the script of the npm package', async () => {
+    const { cli, status } = create({ mode: 'npm' })
+    await cli.start('/api/webhook')
+    await status('listening')
+    cli.stop('/api/webhook')
+
+    await vi.waitFor(() => expect(isRunning(fake.calls()[0]!.pid)).toBe(false))
+  })
+
+  it('starts again with the new events of a route, and ends for a route that is gone', async () => {
+    const { cli, routes, status } = create()
+    await Promise.all([cli.start('/api/webhook'), cli.start('/api/other')])
+    await Promise.all([status('listening'), status('listening', '/api/other')])
+    cli.update()
+    await cli.start('/api/webhook')
+    expect(fake.calls()).toHaveLength(2)
+
+    const args = routes['/api/webhook'] = ['listen', '--all-snapshot', '--forward-to', 'http://localhost:1/api/webhook']
+    delete routes['/api/other']
+    cli.update()
+    expect(cli.listener('/api/other')).toBeUndefined()
+    await status('listening')
+    expect(fake.calls()[2]!.args).toEqual(args)
+    await vi.waitFor(() => expect(fake.calls().map(({ pid }) => isRunning(pid))).toEqual([false, false, true]))
+  })
+
+  it('does not start a failed one again after a change', async () => {
+    const { cli, routes, status } = create({ mode: 'refused' })
+    await cli.start('/api/webhook')
+    await status('failed')
+    routes['/api/webhook'] = ['listen', '--all-snapshot']
+    cli.update()
+
+    expect(cli.listener('/api/webhook')).toMatchObject({ status: 'failed' })
+  })
+
+  it('leaves no listener on this process', async () => {
+    const listeners = () => ['exit', 'SIGINT', 'SIGTERM', 'SIGHUP'].flatMap(event => process.listeners(event as 'exit'))
+    // The process of an earlier test can still end
+    const before = listeners()
+    const { cli, status } = create()
+    await cli.start('/api/webhook')
+    await status('listening')
+    const added = listeners().filter(listener => !before.includes(listener))
+    expect(added).toHaveLength(4)
+    cli.stop('/api/webhook')
+
+    await vi.waitFor(() => expect(listeners().filter(listener => added.includes(listener))).toEqual([]))
+  })
+
   it('ends a process that ignores the first signal', async () => {
     const { cli, status } = create({ mode: 'stubborn' })
     await cli.start('/api/webhook')
@@ -183,14 +237,15 @@ describe('stripe listen', () => {
     await vi.waitFor(() => expect(isRunning(fake.calls()[0]!.pid)).toBe(false), { timeout: 5000 })
   })
 
-  it('ends the process with this one, and does not keep a signal from ending it', async () => {
+  it.each(['ok', 'npm'] as const)('ends the process with this one, and does not keep a signal from ending it (%s)', async (mode) => {
     const listeners = process.listeners('SIGTERM')
     process.removeAllListeners('SIGTERM')
+    const realKill = process.kill.bind(process)
     const kill = vi.spyOn(process, 'kill')
-    const { cli, status } = create()
+    const { cli, status } = create({ mode })
     await cli.start('/api/webhook')
     await status('listening')
-    kill.mockReturnValue(true)
+    kill.mockImplementation((pid, signal) => pid === process.pid || realKill(pid, signal))
     process.emit('SIGTERM')
     const calls = kill.mock.calls.slice()
     kill.mockRestore()
@@ -207,7 +262,7 @@ describe('stripe trigger', () => {
   it('runs for an event and an account of the lists', async () => {
     const { cli } = create()
     await Promise.all([cli.trigger({ type: 'invoice.paid', account: 'acct_1' }), cli.trigger({ type: 'invoice.paid', account: '' })])
-    expect(cli.lastTrigger).toEqual({ type: 'invoice.paid', status: 'done', reason: undefined })
+    expect(cli.lastTrigger).toMatchObject({ type: 'invoice.paid', status: 'done' })
     await cli.trigger({ type: 'invoice.paid', account: '' })
 
     expect(fake.calls().map(({ args }) => args)).toEqual([
@@ -230,6 +285,28 @@ describe('stripe trigger', () => {
 
     await expect(cli.trigger(input)).rejects.toThrow(message)
     expect(fake.calls()).toEqual([])
+  })
+
+  it('says when no running command forwards the event', async () => {
+    const { cli, routes, status } = create()
+    const forwards = async (account?: string) => {
+      await cli.trigger({ type: 'invoice.paid', account })
+      expect(cli.lastTrigger!.status).toBe('done')
+      return !cli.lastTrigger!.reason
+    }
+    expect(await forwards()).toBe(false)
+
+    for (const [args, platform, connect] of [
+      [ARGS, true, true],
+      [['listen', '--events', 'charge.failed', '--forward-to', 'http://localhost:1/api/webhook'], false, false],
+      [['listen', '--all-snapshot', '--forward-connect-to', 'http://localhost:1/api/webhook'], false, true],
+    ] as const) {
+      routes['/api/webhook'] = [...args]
+      cli.stop('/api/webhook')
+      await cli.start('/api/webhook')
+      await status('listening')
+      expect([await forwards(), await forwards('acct_1')], args.join(' ')).toEqual([platform, connect])
+    }
   })
 
   it('reports why it failed', async () => {
