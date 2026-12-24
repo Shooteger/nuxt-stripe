@@ -2,7 +2,6 @@
 
 - [v3.x → v4.0](#v3x--v40)
 - [From `@unlok-co/nuxt-stripe`](#from-unlok-conuxt-stripe)
-- [v3.0 → v3.1](#v30--v31)
 - [v2.x → v3.0](#v2x--v30)
 - [v1.x → v2.x](#v1x--v2x)
 
@@ -12,7 +11,7 @@
 npm install @shooteger/nuxt-stripe@latest stripe@latest @stripe/stripe-js@latest
 ```
 
-Leave out `@stripe/stripe-js` if you only use the server part. The names of the package, the config key `stripe`, the environment variables, `useServerStripe(event)`, `useClientStripe()` and `#stripe/server` stay the same. If you only use those, you are probably done. Coming from 3.0, read [v3.0 → v3.1](#v30--v31) as well.
+Leave out `@stripe/stripe-js` if you only use the server part. The names of the package, the config key `stripe`, the environment variables, `useServerStripe(event)`, `useClientStripe()` and `#stripe/server` stay the same. If you only use those, you are probably done.
 
 **Check these first:**
 
@@ -30,7 +29,9 @@ Leave out `@stripe/stripe-js` if you only use the server part. The names of the 
 
    `stripeAccount` in `stripe.server.options` stops the build with `NUXT_STRIPE_B007`: every request would run on that account.
 
-3. **The old option name `key` stops the build** with `NUXT_STRIPE_B005`. In 3.1 it was a warning. Use `secretKey` and `publishableKey`.
+3. **The old option name `key` stops the build** with `NUXT_STRIPE_B005`. Version 3 ignored it. Use `secretKey` and `publishableKey`.
+
+4. **Keys in the wrong place stop the build or the server.** A publishable key (`pk_...`) or a webhook secret (`whsec_...`) as `secretKey` stops the build: Stripe rejected every request made with it before. A secret key anywhere in `runtimeConfig.public` stops the build or the server, not only one in `runtimeConfig.public.stripe`. If this happens to you, the key was sent to every visitor: roll it.
 
 **The rest, if you use it:**
 
@@ -41,6 +42,7 @@ Leave out `@stripe/stripe-js` if you only use the server part. The names of the 
 | `stripe.on('request', …)` in a route | All requests share one client now, so each call adds one more listener. Use the [hooks](./docs/hooks.md) |
 | `loadStripe(key, options)` replaced the configured options | They are merged. To drop a configured option, set it to another value |
 | `loadStripe(undefined, { stripeAccount: undefined })` loaded your own account | Returns `null` and logs `NUXT_STRIPE_C004`. Wait for the id, or use `useClientStripe({ stripeAccount })` |
+| `stripe.value` right after `await loadStripe()` in `setup` or in a plugin of a server-rendered page | Use the instance `loadStripe()` returns. `stripe.value` is set after the hydration, which avoids a hydration mismatch |
 | `isLoading.value = …` | `isLoading` is read-only |
 | `stripe.value = …` was visible everywhere | Visible in all components that use the same key, options and account |
 | Tests mock `@stripe/stripe-js` | Mock `@stripe/stripe-js/pure` |
@@ -88,22 +90,13 @@ Leave out `@stripe/stripe-js` if you only use the server part. The names of the 
 
 5. If your code reads the runtime config itself, use the new names there too: `useRuntimeConfig().public.stripe.key` is `undefined` now.
 
-Read the notes for [v3.0](#v2x--v30), [v3.1](#v30--v31) and [v4.0](#v3x--v40) as well: they describe how `useClientStripe()` behaves today.
+Read the notes for [v3.0](#v2x--v30) and [v4.0](#v3x--v40) as well: they describe how `useClientStripe()` behaves today.
 
 ### What happens to an old config
 
-- A `key` in one of the four places above stops the build with `NUXT_STRIPE_B005`, and the message names the place. Version 3.1 still accepts it with a warning.
+- A `key` in one of the four places above stops the build with `NUXT_STRIPE_B005`, and the message names the place.
 - A secret key (`sk_...` / `rk_...`) anywhere in the public config stops the build too.
 - When one of the old env variables is set and the key is missing, the server logs which name to use. `useServerStripe()` says it in its error as well.
-
-## v3.0 → v3.1
-
-Most apps need no changes. Check these points:
-
-- A publishable key (`pk_...`) or a webhook secret (`whsec_...`) as `secretKey` stops the build. Stripe rejected every request made with it before.
-- A secret key anywhere in `runtimeConfig.public` stops the build or the server, not only one in `runtimeConfig.public.stripe`. If this happens to you, the key was sent to every visitor: roll it.
-- A leftover `key` from v1 is removed from the Stripe config with a warning, and its value is used when there is no key with the new name. Code that reads `useRuntimeConfig().stripe.key` or `useRuntimeConfig().public.stripe.key` must use `secretKey` and `publishableKey`. v4.0 stops the build instead.
-- If you `await loadStripe()` in `setup` or in a plugin of a server-rendered page, use the instance it returns. `stripe.value` is set after the hydration now, which avoids a hydration mismatch.
 
 ## v2.x → v3.0
 
@@ -111,7 +104,7 @@ Update the package with `npm install @shooteger/nuxt-stripe@3`, then check the p
 
 **Breaking:**
 
-- **Nuxt 3.21 or newer is required.** v3.0 ends below Nuxt 5, v3.1 adds experimental support for it. The declared minimum was 3.1.0 before, but the module is only verified from Nuxt 3.21 on, so the range now says that. On an older Nuxt 3, stay on v2.2.1 or update Nuxt: Nuxt does not stop the build there, it disables the module with a warning, and `useServerStripe` / `useClientStripe` are then missing at runtime.
+- **Nuxt 3.21 or newer is required.** Version 3 ends below Nuxt 5, v4.0 adds experimental support for it. The declared minimum was 3.1.0 before, but the module is only verified from Nuxt 3.21 on, so the range now says that. On an older Nuxt 3, stay on v2.2.1 or update Nuxt: Nuxt does not stop the build there, it disables the module with a warning, and `useServerStripe` / `useClientStripe` are then missing at runtime.
 - **`useState('stripe-client')` and `useState('stripe-client-loading')` are gone.** The Stripe.js instance and the loading flag are no longer stored in the Nuxt payload state, because a Stripe.js instance cannot be serialized. If you read these keys directly, use the refs returned by `useClientStripe()` instead:
 
   ```ts
@@ -151,7 +144,7 @@ Update the package with `npm install @shooteger/nuxt-stripe@3`, then check the p
 
 ## v1.x → v2.x
 
-The only breaking change is the naming of the keys. Only v3.1 accepts the old name `key` in the config, with a warning (see [above](#what-happens-to-an-old-config)). In v1 both the server and the client key were just called `key`, which was confusing. Since v2 they are called what they actually are: `secretKey` on the server and `publishableKey` on the client.
+The only breaking change is the naming of the keys. What happens to the old name `key` in the config is described [above](#what-happens-to-an-old-config). In v1 both the server and the client key were just called `key`, which was confusing. Since v2 they are called what they actually are: `secretKey` on the server and `publishableKey` on the client.
 
 In v1 you also had to wire the env variables yourself via `process.env` in the config. Since v2, Nuxt picks the keys up automatically from `NUXT_STRIPE_SECRET_KEY` and `NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`: no `process.env` in the config needed anymore.
 
