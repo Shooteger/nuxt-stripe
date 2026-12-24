@@ -16,7 +16,7 @@ With this Nuxt module you can use Stripe easily in your client or server side. U
 - **Client-side Stripe** via `useClientStripe()` — wraps `loadStripe` with auto-load or manual mode
 - **Runtime config support** — configure via module options or `runtimeConfig`
 - **TypeScript first** — full types for both server and client
-- **Secret key safety** — a secret key anywhere in the public Stripe config fails the build or stops the server, instead of being sent to the browser. Swapped keys and mixed test and live keys are reported too
+- **Secret key safety** — a secret key anywhere in the public runtime config fails the build or stops the server, instead of being sent to the browser. Swapped keys and mixed test and live keys are reported too
 - **Nuxt 3, 4 and 5** — one package for Nuxt 3.21.0 up to the latest Nuxt 4, and experimentally for the Nuxt 5 alpha ([supported versions](#supported-versions))
 
 ## TypeScript
@@ -158,11 +158,13 @@ The module looks at the kind of a key, never prints it, and reports these mistak
 
 | Mistake | In the config | In an env variable of the running server |
 | --- | --- | --- |
-| Secret key or webhook secret anywhere in the public config | The build fails | The server does not start |
+| Secret key or webhook secret anywhere in `runtimeConfig.public` or `stripe.client` | The build fails | The server does not start |
 | Publishable key (`pk_...`) or webhook secret as secret key | The build fails | Error in the log, `useServerStripe()` throws |
 | Test key and live key mixed | Warning | Warning in the log |
 
-Restricted keys (`rk_...`) and organization keys (`sk_org_...`) are treated like secret keys.
+Restricted keys (`rk_...`) and organization keys (`sk_org_...`) are treated like secret keys. This covers your own public fields too, for example `runtimeConfig.public.stripeKey`.
+
+With Nitro 2 (the default of Nuxt 3 and 4), a secret key that only arrives after the start answers pages with an error 500 instead. This happens on Cloudflare Workers, which have no environment variables at startup, and when a server plugin loads the environment.
 
 ### Merging
 
@@ -246,9 +248,11 @@ Things to know:
 - Calling `loadStripe` again with the same key and options returns the same instance, so you do not create a new Stripe instance on every mount.
 - Explicit options replace the configured `client.options`, they are not merged with them.
 - Use `@click="loadStripe()"` in templates. A bare `@click="loadStripe"` passes the click event as key: that is ignored at runtime, but it does not type-check.
-- A secret key (`sk_...` / `rk_...`) or webhook secret (`whsec_...`) is never passed to Stripe.js. `loadStripe` logs an error and returns `null`. The build fails if one is set anywhere in the public Stripe config (`stripe.client` / `runtimeConfig.public.stripe`), and the server refuses to start if one arrives through an env variable such as `NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`.
+- A secret key (`sk_...` / `rk_...`) or webhook secret (`whsec_...`) is never passed to Stripe.js. `loadStripe` logs an error and returns `null`. See [key checks](#key-checks) for what happens when one is configured.
 - If you load Stripe with a key from your API and assign it (`stripe.value = await loadStripe(key)`), `loadStripe()` without arguments returns that instance.
 - The automatic load is registered with `onMounted`, so it only happens when `useClientStripe()` is called synchronously in a component's `setup`. In plugins, middleware or after an `await`, call `loadStripe()` yourself.
+- While a server-rendered page hydrates, `stripe` and `isLoading` keep the values the server rendered, otherwise Vue reports a hydration mismatch. If you `await loadStripe()` in `setup` or in a plugin, use the instance it returns: `stripe.value` is set right after the hydration. In `onMounted` and event handlers, `stripe.value` is set as soon as `loadStripe()` resolves.
+- A lazily hydrated component (`hydrate-on-visible` and similar) can hydrate when the shared instance is already loaded, and then differs from the HTML of the server. Wrap the part that depends on `stripe` in `<ClientOnly>` there.
 - During SSR `loadStripe()` returns `null` right away and `isLoading` stays `false`: Stripe.js only exists in the browser.
 - `stripe` and `isLoading` are shared across your app, but they are not part of the Nuxt payload (`useState`): a Stripe.js instance cannot be serialized.
 
@@ -270,7 +274,7 @@ stripe: {
 const { loadStripe, stripe } = useClientStripe();
 
 // Load only when needed; afterwards `stripe.value` is set in every component using useClientStripe()
-await loadStripe();
+onMounted(() => loadStripe());
 ```
 
 #### Full payment flow example

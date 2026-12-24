@@ -1,10 +1,9 @@
 # Migration
 
 - [From `@unlok-co/nuxt-stripe`](#from-unlok-conuxt-stripe)
+- [v3.0 → v3.1](#v30--v31)
 - [v2.x → v3.0](#v2x--v30)
 - [v1.x → v2.x](#v1x--v2x)
-
-v3.0 → v3.1 needs no changes, unless a publishable key (`pk_...`) is configured as `secretKey`: that never worked and stops the build now.
 
 ## From `@unlok-co/nuxt-stripe`
 
@@ -49,10 +48,19 @@ Read the [v3.0 notes](#v2x--v30) as well: they describe how `useClientStripe()` 
 
 ### What happens to an old config
 
-- A `key` in one of the four places above still works. The module moves the value to the new name, removes `key`, and logs a warning that names the place. If the same place has the new name too, the new name wins. This will be removed in the next major version.
+- A `key` in one of the four places above still works. The module moves the value to the new name, removes `key`, and logs a warning that names the place. If a key is configured with the new name, in `runtimeConfig` or in the module options, that one is used and `key` is ignored. This will be removed in the next major version.
 - `nuxt typecheck` reports `key` in `runtimeConfig` as an unknown property, because Nuxt generates these types from the final config.
 - A secret key (`sk_...` / `rk_...`) in the public `key` stops the build, as it does in `publishableKey`.
-- When one of the old env variables is set without the new one, the server logs which name to use. `useServerStripe()` says it in its error as well.
+- When one of the old env variables is set and the key is missing, the server logs which name to use. `useServerStripe()` says it in its error as well.
+
+## v3.0 → v3.1
+
+Most apps need no changes. Check these points:
+
+- A publishable key (`pk_...`) or a webhook secret (`whsec_...`) as `secretKey` stops the build. Stripe rejected every request made with it before.
+- A secret key anywhere in `runtimeConfig.public` stops the build or the server, not only one in `runtimeConfig.public.stripe`. If this happens to you, the key was sent to every visitor: roll it.
+- A leftover `key` from v1 is removed from the Stripe config, and its value is used when there is no key with the new name ([details](#what-happens-to-an-old-config)). Code that reads `useRuntimeConfig().stripe.key` or `useRuntimeConfig().public.stripe.key` must use `secretKey` and `publishableKey`.
+- If you `await loadStripe()` in `setup` or in a plugin of a server-rendered page, use the instance it returns. `stripe.value` is set after the hydration now, which avoids a hydration mismatch.
 
 ## v2.x → v3.0
 
