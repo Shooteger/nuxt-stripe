@@ -26,6 +26,7 @@ export interface DevtoolsListen {
 export interface DevtoolsSink {
   (message: object): void
   listen?: DevtoolsListen
+  close?: () => void
 }
 
 /** Where the DevTools listen. Only the dev server sets it */

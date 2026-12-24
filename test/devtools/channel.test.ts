@@ -16,13 +16,16 @@ const messages: StripeDevtoolsMessage[] = []
 const sink = () => (globalThis as Record<symbol, unknown>)[Symbol.for('@shooteger/nuxt-stripe:devtools')] as DevtoolsSink | undefined
 const api = await startStripeServer()
 
-async function start(secretKey: string, webhookSecrets: Record<string, string> = SECRETS) {
+const startServer = (secretKey: string, webhookSecrets: Record<string, string> = SECRETS) =>
+  setupDevtoolsChannel({ config: () => ({ stripe: { secretKey, webhookSecrets, options: api.options }, public: {} }), callHookSync: () => {}, callHook: async () => {} } as unknown as ServerAdapter)
+
+async function start(...args: Parameters<typeof startServer>) {
   const name = `test:${Math.random()}`
   vi.stubEnv('__NUXT_STRIPE_DEVTOOLS__', name)
   messages.length = 0
   channel = new BroadcastChannel(name)
   channel.onmessage = event => messages.push((event as { data: StripeDevtoolsMessage }).data)
-  await setupDevtoolsChannel({ config: () => ({ stripe: { secretKey, webhookSecrets, options: api.options }, public: {} }), callHookSync: () => {}, callHook: async () => {} } as unknown as ServerAdapter)
+  await startServer(...args)
 }
 
 async function receive<K extends StripeDevtoolsMessage['kind']>(kind: K) {
@@ -179,5 +182,43 @@ describe('setupDevtoolsChannel', () => {
 
     expect(error).toContain('Invalid API Key provided')
     expect(error).not.toContain('abcdef')
+  })
+
+  // Nuxt 5 starts a new server in the same process after a change of its code
+  describe('after a new start in the same process', () => {
+    it('asks Stripe once for a click', async () => {
+      await start(TEST_KEY)
+      await startServer(TEST_KEY)
+      await startServer(TEST_KEY)
+      await ask({ kind: 'accounts', api: 'v1' })
+      // Time for the others, which would answer too
+      await new Promise(resolve => setTimeout(resolve, 200))
+
+      expect(messages.filter(({ kind }) => kind === 'answer')).toHaveLength(1)
+      expect(api.requests).toHaveLength(1)
+    })
+
+    it('says nothing when it was replaced while it waited for Stripe', async () => {
+      await start(TEST_KEY)
+      api.reply = () => {
+        sink()!.close!()
+        return { body: { object: 'list', data: [] } }
+      }
+      channel.postMessage({ v: 1, id: '1', kind: 'accounts', api: 'v1' })
+      await vi.waitFor(() => expect(api.requests).toHaveLength(1))
+      await new Promise(resolve => setTimeout(resolve, 100))
+
+      // An error of the closed channel would end the test run
+      expect(messages.map(({ kind }) => kind)).not.toContain('answer')
+    })
+
+    it('does not take a message of a server for a question', async () => {
+      await start(TEST_KEY)
+      channel.postMessage(await receive('config'))
+      channel.postMessage({ v: 1, kind: 'answer', id: '1' })
+      await sign(EVENT)
+
+      expect(messages.map(({ kind }) => kind)).not.toContain('answer')
+    })
   })
 })

@@ -7,6 +7,7 @@ import { isWebhookSecret, isWrongSecretKey, keyMode } from '../utils/keys'
 import { redactSecrets } from '../utils/secretKey'
 import type { ServerAdapter } from './adapter'
 import { onboardingLink } from './connect'
+import { devtoolsSink } from './core'
 import type { DevtoolsListen, DevtoolsSink } from './core'
 import { readAccounts } from './devtools-accounts'
 import type { StripeAccountApi, StripeAccountReport } from './devtools-accounts'
@@ -82,7 +83,14 @@ export async function setupDevtoolsChannel(adapter: ServerAdapter): Promise<void
   }
   channel.unref()
 
-  const send = (message: StripeDevtoolsMessage) => channel.postMessage(message)
+  let isClosed = false
+  function send(message: StripeDevtoolsMessage) {
+    if (!isClosed) channel.postMessage(message)
+  }
+  function close() {
+    isClosed = true
+    channel.close()
+  }
 
   // Nitro applies the env variables when the server runs, so only this side knows the real keys
   function read() {
@@ -141,7 +149,7 @@ export async function setupDevtoolsChannel(adapter: ServerAdapter): Promise<void
       const headers = await sign(message.body, message.source).catch(() => undefined)
       send({ v: 1, kind: 'signed', id: message.id, headers })
     }
-    else {
+    else if (['key', 'accounts', 'onboarding'].includes(message.kind)) {
       await answer(message)
     }
   }
@@ -168,7 +176,9 @@ export async function setupDevtoolsChannel(adapter: ServerAdapter): Promise<void
       send(message)
     }
   }
-  ;(globalThis as Record<symbol, unknown>)[SINK] = Object.assign(sink, { listen }) as DevtoolsSink
+  // Nuxt 5 starts the server again in the same process. The old one would answer every question too
+  devtoolsSink()?.close?.()
+  ;(globalThis as Record<symbol, unknown>)[SINK] = Object.assign(sink, { listen, close }) as DevtoolsSink
 
   const { mode, secrets, secretKey, publishableKey, apiVersion } = read()
   send({
