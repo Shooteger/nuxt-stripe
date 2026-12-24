@@ -1,59 +1,69 @@
 <template>
+  <header>
+    <strong>Print shop</strong>
+    <nav>
+      <NuxtLink to="/">Shop</NuxtLink>
+      <NuxtLink to="/payment">Payment Element</NuxtLink>
+      <NuxtLink to="/connect">Seller account</NuxtLink>
+      <NuxtLink to="/webhooks">Webhooks</NuxtLink>
+    </nav>
+  </header>
   <main>
-    <h1>Nuxt - Stripe module playground</h1>
-    <section class="section">
-      <h2>Stripe client — app.vue (manual load)</h2>
-      <ClientOnly>
-        <code>{{ stripe ? "Stripe loaded" : "Loading..." }}</code>
-        <template #fallback>
-          <code>⏳ SSR — client not loaded yet</code>
-        </template>
-      </ClientOnly>
-    </section>
-    <OtherComponent class="section" />
-    <OtherOverride class="section" />
+    <NuxtPage />
   </main>
 </template>
 
-<script setup lang="ts">
-import { useClientStripe } from "#imports";
-
-// client.load: 'manual' is set in nuxt.config.ts
-// This means we control when and where Stripe loads instead of auto-loading on mount
-const { loadStripe, stripe } = useClientStripe();
-
-// Without arguments this loads the shared instance with NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY and
-// stores it in `stripe`, so OtherComponent picks it up as well
-await loadStripe();
-</script>
-
 <style>
-html {
-  background-color: #222;
-  color: #fff;
-  font-family: sans-serif;
-  font-size: 1rem;
-  margin: 1rem;
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
 }
 
-h1,
-h2 {
-  margin: 0 0 1.5rem;
+body {
+  margin: 0 auto;
+  max-width: 46rem;
+  padding: 1rem;
 }
 
-section {
-  background-color: #2f2d2d;
-  border-radius: 1rem;
-  font-family: monospace;
-  padding: 1.5rem;
-  white-space: pre-wrap;
+header,
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
 }
 
-.section {
-  margin-bottom: 1.5rem;
+header {
+  border-bottom: 1px solid #8886;
+  padding-bottom: 1rem;
 }
 
-.section:last-child {
-  margin-bottom: 0;
+button {
+  font: inherit;
+  margin-right: 0.5rem;
+  padding: 0.4rem 0.9rem;
+}
+
+.element {
+  border: 1px solid #8886;
+  border-radius: 0.5rem;
+  margin: 1rem 0;
+  padding: 1rem;
+}
+
+.element:empty {
+  display: none;
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+td,
+th {
+  border-bottom: 1px solid #8886;
+  padding: 0.3rem 0.5rem 0.3rem 0;
+  text-align: left;
 }
 </style>
