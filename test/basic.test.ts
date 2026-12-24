@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, describe, it, expect } from "vitest";
 import { setup, $fetch, fetch, startServer, getServerLogs } from "@nuxt/test-utils";
 import type { NuxtConfig } from "@nuxt/schema";
+import { version } from "../package.json";
 import { startStripeServer } from "./utils/stripeServer";
 
 describe("@shooteger/nuxt-stripe Module", async () => {
@@ -129,6 +130,7 @@ describe("@shooteger/nuxt-stripe Module", async () => {
       expect(await mod.getMeta?.()).toMatchObject({
         name: "@shooteger/nuxt-stripe",
         configKey: "stripe",
+        version,
       });
     });
   });

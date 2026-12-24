@@ -53,6 +53,7 @@ describe.each(Object.entries(variants))('publishable key guard (%s)', (_variant,
     ['key', { key: 'sk_live_legacy' }],
     ['secretKey', { publishableKey: 'pk_live_fine', secretKey: 'sk_live_wrong_place' }],
     ['options.apiKey', { publishableKey: 'pk_live_fine', options: { apiKey: 'rk_live_nested' } }],
+    ['accounts.1.key', { accounts: [{ key: 'pk_live_fine' }, { key: 'sk_live_in_list' }] }],
   ])('stops the server when a secret key is in another public field (%s)', async (path, stripe) => {
     runtime.config = { public: { stripe } }
 
@@ -101,6 +102,7 @@ describe.each(Object.entries(variants))('publishable key guard (%s)', (_variant,
   it.each([
     ['a publishable key', { public: { stripe: { publishableKey: 'pk_live_fine' } } }],
     ['the full default config', { public: { stripe: { publishableKey: 'pk_live_fine', load: 'mounted', options: { locale: 'sk', betas: ['a'], stripeAccount: 'acct_1' } } } }],
+    ['Slovak locales and tax IDs', { public: { stripe: { publishableKey: 'pk_live_fine', options: { locale: 'sk_SK' }, taxIdTypes: ['at_vat', 'sk_vat'] } } }],
     ['two keys of the same mode', { stripe: { secretKey: 'rk_test_a' }, public: { stripe: { publishableKey: 'pk_test_b' } } }],
     ['an organization key of the same mode', { stripe: { secretKey: 'sk_org_live_a' }, public: { stripe: { publishableKey: 'pk_live_b' } } }],
     ['keys without a known mode', { stripe: { secretKey: 'mocked' }, public: { stripe: { publishableKey: 'pk_live_b' } } }],

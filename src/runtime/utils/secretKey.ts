@@ -1,6 +1,7 @@
 // Secret keys (sk_), restricted keys (rk_) and webhook signing secrets (whsec_) must never reach
 // the browser. Trimmed first: a pasted env value with a leading space is still a working key.
-const PREFIX = /^(?:sk|rk|whsec)_/
+// `sk_SK` (locale) and `sk_vat` (tax ID type) are normal values.
+const PREFIX = /^(?:sk|rk|whsec)_(?!(?:[A-Z]{2}|vat)$)/
 
 // The full shape of such a key, anywhere in the value: `docker run --env-file` keeps quotes around
 // it, and pasted values start with `Bearer ` or the name of the variable.
