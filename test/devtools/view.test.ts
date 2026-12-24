@@ -1,0 +1,74 @@
+import { describe, expect, it } from 'vitest'
+import type { Overview } from '../../src/devtools/agent'
+import { createState } from '../../src/devtools/state'
+import { buildPanel } from '../../src/devtools/view'
+import type { PanelData } from '../../src/devtools/view'
+import { formatStripeMessage } from '../../src/runtime/errors'
+
+const overview: Overview = {
+  mode: 'test',
+  maskedKeys: {},
+  versions: {},
+  apiVersion: undefined,
+  webhookSecrets: { platform: 'set' },
+  routes: [{ route: '/api/webhook', method: 'post', file: 'server/api/webhook.post.ts', exact: true }],
+  warnings: [],
+  readOnly: undefined,
+}
+
+function build(data: Partial<PanelData> = {}) {
+  const { elements } = buildPanel({ overview, listen: { '/api/webhook': 'stripe listen' }, webhooks: [], requests: [], canReplay: () => true, ...data })
+  const all = Object.values(elements)
+  return {
+    elements,
+    texts: all.flatMap(({ props }) => typeof props.text === 'string' ? [props.text] : []),
+    code: all.flatMap(({ props }) => typeof props.code === 'string' ? [props.code] : []),
+    buttons: all.filter(({ type }) => type === 'Button'),
+  }
+}
+
+function webhooks(...entries: object[]) {
+  const state = createState(() => {})
+  for (const entry of entries) state.add({ v: 1, kind: 'webhook', at: 1, path: '/api/webhook', replay: false, thin: false, outcome: 'handled', status: 200, duration: 1, ...entry } as never)
+  return state.webhooks
+}
+
+describe('buildPanel', () => {
+  it('only refers to elements that exist', () => {
+    const { elements } = build({ webhooks: webhooks({ id: 'evt_1' }, { outcome: 'failed', status: 500, code: 'NUXT_STRIPE_E015', error: 'x' }) })
+
+    for (const { children } of Object.values(elements)) {
+      for (const child of children) expect(elements).toHaveProperty([child])
+    }
+  })
+
+  // The DevTools cut off a panel that is wider than the window
+  it('breaks long lines, and a command stays valid', () => {
+    const events = Array.from({ length: 20 }, (_, index) => `customer.subscription.type_${index}`).join(',')
+    const command = `stripe listen --events ${events} --forward-to http://localhost:3000/api/webhook`
+    const error = `${'word '.repeat(30)}${'x'.repeat(120)}`
+    const { code } = build({ listen: { '/api/webhook': command }, webhooks: webhooks({ outcome: 'failed', status: 500, code: 'NUXT_STRIPE_E015', error }) })
+
+    expect(code).toHaveLength(2)
+    for (const line of code.flatMap(block => block.split('\n'))) expect(line.length).toBeLessThan(90)
+    // What a shell does with a backslash at the end of a line
+    expect(code[0]!.replaceAll('\\\n', '').replace(/ +/g, ' ')).toBe(command)
+    expect(code[1]!.replace(/\s/g, '')).toBe(error.replace(/\s/g, ''))
+  })
+
+  it('shows the snippet of a warning as code', () => {
+    const message = `${formatStripeMessage('NUXT_STRIPE_B009', { route: '/api/webhook' })}\n\n{ "routeRules": {} }\n`
+    const { texts, code } = build({ overview: { ...overview, warnings: [{ code: 'NUXT_STRIPE_B009', message }] } })
+
+    expect(code).toContain('{ "routeRules": {} }')
+    expect(texts).toContainEqual(expect.stringMatching(/^A webhook route .* \(route: \/api\/webhook\)\.$/))
+    expect(texts.join()).not.toContain('routeRules')
+  })
+
+  it('has a replay button only for webhooks that can be sent again', () => {
+    const [second, first] = webhooks({ id: 'evt_1' }, { id: 'evt_2' })
+    const { buttons } = build({ webhooks: [second!, first!], canReplay: entry => entry === first })
+
+    expect(buttons).toMatchObject([{ on: { press: { action: 'nuxt-stripe:replay', params: { key: first!.key } } } }])
+  })
+})
