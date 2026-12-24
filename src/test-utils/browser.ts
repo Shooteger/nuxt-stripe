@@ -125,6 +125,10 @@ const SCRIPT = `
       },
       confirmPayment: params => confirm('confirmPayment', 'payment_intent', params),
       confirmSetup: params => confirm('confirmSetup', 'setup_intent', params),
+      async retrievePaymentIntent(secret) {
+        record('retrievePaymentIntent', secret)
+        return { paymentIntent: { id: secret.split('_secret_')[0], object: 'payment_intent', client_secret: secret, status: 'succeeded' } }
+      },
     }
   }
   window.Stripe.version = config.version

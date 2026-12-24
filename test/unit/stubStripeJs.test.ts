@@ -85,6 +85,11 @@ describe('stubStripeJs', () => {
     expect(await confirm()).toEqual(paid)
   })
 
+  it('returns the payment on the page after a redirect', async () => {
+    const stripe = await load()
+    expect(await stripe.retrievePaymentIntent(clientSecret)).toMatchObject({ paymentIntent: { id: 'pi_1', status: 'succeeded' } })
+  })
+
   it('goes to return_url when redirect is not if_required', async () => {
     const stripe = await load()
 
