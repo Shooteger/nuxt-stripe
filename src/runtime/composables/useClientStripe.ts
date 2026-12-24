@@ -3,11 +3,12 @@ import { useNuxtApp } from "nuxt/app";
 import { getCurrentInstance, markRaw, onMounted, ref, shallowRef } from "vue";
 import type { Ref } from "vue";
 import { isSecret } from "../utils/secretKey";
+import { stableStringify } from "../utils/stable";
 
 interface ClientStripeConfig {
   publishableKey?: string
   options?: StripeConstructorOptions
-  manualClientLoad?: boolean
+  load?: 'mounted' | 'manual' | 'global'
 }
 
 interface ClientStripeStore {
@@ -52,17 +53,6 @@ function importStripeJs(): Promise<StripeJs> {
     throw error;
   });
   return stripeJsImport;
-}
-
-// JSON with sorted object keys, so `{ a, b }` and `{ b, a }` are the same load
-function stableStringify(value: unknown): string {
-  return JSON.stringify(value, (_key, val) => {
-    if (val && typeof val === "object" && !Array.isArray(val)) {
-      const source = val as Record<string, unknown>;
-      return Object.fromEntries(Object.keys(source).sort().map(k => [k, source[k]]));
-    }
-    return val;
-  });
 }
 
 // Runs `publish` now, or after the hydration of a page that was rendered on the server. The server
@@ -204,7 +194,7 @@ export function useClientStripe() {
 
     onMounted(async () => {
       const config = (nuxtApp.$config.public.stripe ?? {}) as ClientStripeConfig;
-      if (config.manualClientLoad) return;
+      if (config.load === "manual") return;
 
       if (!stripe.value) {
         await _loadStripe();

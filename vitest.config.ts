@@ -17,7 +17,7 @@ export default defineConfig({
       {
         test: {
           name: 'unit',
-          include: ['test/unit/**/*.test.ts'],
+          include: ['test/{unit,recipes,devtools}/**/*.test.ts'],
           environment: 'node',
         },
       },

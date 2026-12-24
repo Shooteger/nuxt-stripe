@@ -14,7 +14,7 @@ vi.mock('nitropack/runtime', () => ({
 }))
 
 const variants = {
-  'nuxt/server': () => import('../../src/runtime/server/plugins/publishableKeyGuard'),
+  'nuxt/server': () => import('../../src/runtime/server/services/publishableKeyGuard'),
   'nitropack/runtime': () => import('../../src/runtime/server/legacy/publishableKeyGuard'),
 }
 
@@ -46,7 +46,7 @@ describe.each(Object.entries(variants))('publishable key guard (%s)', (_variant,
   it.each(['sk_live_swapped', 'sk_test_swapped', 'rk_live_swapped', 'sk_org_live_swapped', ' sk_live_padded', '\tsk_live_padded\n', 'whsec_swapped', '"sk_live_quoted"', '\'rk_test_quoted\'', 'Bearer sk_live_pasted', 'NUXT_STRIPE_SECRET_KEY=sk_live_pasted'])('stops the server when NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY is a secret key (%s)', async (key) => {
     runtime.config = { public: { stripe: { publishableKey: key } } }
 
-    await expect(startServer()).rejects.toThrowError(/NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY is a secret key/)
+    await expect(startServer()).rejects.toThrowError(/NUXT_STRIPE_E006.*\(found: NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY\)/)
   })
 
   it.each([
@@ -56,7 +56,7 @@ describe.each(Object.entries(variants))('publishable key guard (%s)', (_variant,
   ])('stops the server when a secret key is in another public field (%s)', async (path, stripe) => {
     runtime.config = { public: { stripe } }
 
-    await expect(startServer()).rejects.toThrowError(`runtimeConfig.public.stripe.${path} is a secret key`)
+    await expect(startServer()).rejects.toThrowError(`(found: runtimeConfig.public.stripe.${path})`)
   })
 
   // E.g. an own field of the app, filled by NUXT_PUBLIC_STRIPE_KEY
@@ -66,7 +66,7 @@ describe.each(Object.entries(variants))('publishable key guard (%s)', (_variant,
   ])('stops the server when a secret key is anywhere else in the public config (%s)', async (path, config) => {
     runtime.config = { public: config }
 
-    await expect(startServer()).rejects.toThrowError(`runtimeConfig.public.${path} is a secret key`)
+    await expect(startServer()).rejects.toThrowError(`(found: runtimeConfig.public.${path})`)
   })
 
   // The Stripe SDK would be loaded on every cold start, also for pages that never use it
@@ -86,8 +86,8 @@ describe.each(Object.entries(variants))('publishable key guard (%s)', (_variant,
   it('keeps throwing on every call', async () => {
     runtime.config = { public: { stripe: { publishableKey: 'sk_live_swapped' } } }
 
-    await expect(startServer()).rejects.toThrowError(/is a secret key/)
-    await expect(startServer()).rejects.toThrowError(/is a secret key/)
+    await expect(startServer()).rejects.toThrowError(/NUXT_STRIPE_E006/)
+    await expect(startServer()).rejects.toThrowError(/NUXT_STRIPE_E006/)
   })
 
   it('still checks for a secret key after it has logged a warning', async () => {
@@ -95,12 +95,12 @@ describe.each(Object.entries(variants))('publishable key guard (%s)', (_variant,
     await startServer()
     runtime.config = { public: { stripe: { publishableKey: 'sk_live_swapped' } } }
 
-    await expect(startServer()).rejects.toThrowError(/is a secret key/)
+    await expect(startServer()).rejects.toThrowError(/NUXT_STRIPE_E006/)
   })
 
   it.each([
     ['a publishable key', { public: { stripe: { publishableKey: 'pk_live_fine' } } }],
-    ['the full default config', { public: { stripe: { publishableKey: 'pk_live_fine', manualClientLoad: false, options: { locale: 'sk', betas: ['a'], stripeAccount: 'acct_1' } } } }],
+    ['the full default config', { public: { stripe: { publishableKey: 'pk_live_fine', load: 'mounted', options: { locale: 'sk', betas: ['a'], stripeAccount: 'acct_1' } } } }],
     ['two keys of the same mode', { stripe: { secretKey: 'rk_test_a' }, public: { stripe: { publishableKey: 'pk_test_b' } } }],
     ['an organization key of the same mode', { stripe: { secretKey: 'sk_org_live_a' }, public: { stripe: { publishableKey: 'pk_live_b' } } }],
     ['keys without a known mode', { stripe: { secretKey: 'mocked' }, public: { stripe: { publishableKey: 'pk_live_b' } } }],
@@ -117,9 +117,9 @@ describe.each(Object.entries(variants))('publishable key guard (%s)', (_variant,
   })
 
   it.each([
-    ['sk_test_AAAA', 'pk_live_BBBB', 'secret key is a test key', 'publishable key is a live key'],
-    ['rk_live_AAAA', 'pk_test_BBBB', 'secret key is a live key', 'publishable key is a test key'],
-    ['sk_org_live_AAAA', 'pk_test_BBBB', 'secret key is a live key', 'publishable key is a test key'],
+    ['sk_test_AAAA', 'pk_live_BBBB', 'secret key: test', 'publishable key: live'],
+    ['rk_live_AAAA', 'pk_test_BBBB', 'secret key: live', 'publishable key: test'],
+    ['sk_org_live_AAAA', 'pk_test_BBBB', 'secret key: live', 'publishable key: test'],
   ])('warns once about mixed test and live keys (%s, %s)', async (secretKey, publishableKey, ...parts) => {
     runtime.config = { stripe: { secretKey }, public: { stripe: { publishableKey } } }
     await startServer()
@@ -127,7 +127,7 @@ describe.each(Object.entries(variants))('publishable key guard (%s)', (_variant,
 
     expect(warn).toHaveBeenCalledTimes(1)
     const message = String(warn.mock.calls[0]![0])
-    for (const part of parts) expect(message).toContain(part)
+    for (const part of ['NUXT_STRIPE_E007', ...parts]) expect(message).toContain(part)
     expect(message).not.toMatch(/AAAA|BBBB/)
   })
 
@@ -136,7 +136,7 @@ describe.each(Object.entries(variants))('publishable key guard (%s)', (_variant,
 
     await expect(startServer()).resolves.toBeUndefined()
     expect(error).toHaveBeenCalledTimes(1)
-    expect(String(error.mock.calls[0]![0])).toContain('NUXT_STRIPE_SECRET_KEY')
+    expect(String(error.mock.calls[0]![0])).toContain('NUXT_STRIPE_E002')
     expect(String(error.mock.calls[0]![0])).not.toContain('AAAA')
   })
 
@@ -147,8 +147,8 @@ describe.each(Object.entries(variants))('publishable key guard (%s)', (_variant,
 
     const messages = warn.mock.calls.map(call => String(call[0]))
     expect(messages).toEqual([
-      expect.stringContaining('NUXT_STRIPE_KEY is set, but it is no longer read. Rename it to NUXT_STRIPE_SECRET_KEY'),
-      expect.stringContaining('NUXT_PUBLIC_STRIPE_KEY is set, but it is no longer read. Rename it to NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY'),
+      expect.stringContaining('(NUXT_STRIPE_KEY: now NUXT_STRIPE_SECRET_KEY)'),
+      expect.stringContaining('(NUXT_PUBLIC_STRIPE_KEY: now NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY)'),
     ])
     expect(messages.join()).not.toMatch(/AAAA|BBBB/)
   })
@@ -175,7 +175,7 @@ describe('publishable key guard (nitropack/runtime), per request', () => {
     expect(hook).toHaveBeenCalledExactlyOnceWith('render:before', expect.any(Function))
     const render = (publishableKey: string) => hook.mock.calls[0]![1]({ event: { config: { public: { stripe: { publishableKey } } } } })
     expect(() => render('pk_live_fine')).not.toThrow()
-    expect(() => render('sk_live_swapped')).toThrowError(/NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY is a secret key/)
-    expect(() => render('sk_live_swapped')).toThrowError(/is a secret key/)
+    expect(() => render('sk_live_swapped')).toThrowError(/NUXT_STRIPE_E006.*NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY/)
+    expect(() => render('sk_live_swapped')).toThrowError(/NUXT_STRIPE_E006/)
   })
 })

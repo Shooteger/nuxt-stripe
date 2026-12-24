@@ -58,11 +58,11 @@ async function flush() {
 }
 
 function stripeConfig() {
-  return useRuntimeConfig().public.stripe as { publishableKey: string, options: Record<string, unknown>, manualClientLoad: boolean }
+  return useRuntimeConfig().public.stripe as { publishableKey: string, options: Record<string, unknown>, load: string }
 }
 
 describe('useClientStripe', () => {
-  let manualBefore: boolean
+  let loadBefore: string
 
   beforeEach(() => {
     // The composable keeps its state on the Nuxt app, which all tests in this file share
@@ -71,11 +71,11 @@ describe('useClientStripe', () => {
     stripeJs.pending = []
     stripeJs.loadStripe.mockReset()
     stripeJs.loadStripe.mockImplementation(defaultLoadStripe)
-    manualBefore = stripeConfig().manualClientLoad
+    loadBefore = stripeConfig().load
   })
 
   afterEach(() => {
-    stripeConfig().manualClientLoad = manualBefore
+    stripeConfig().load = loadBefore
     vi.restoreAllMocks()
   })
 
@@ -138,9 +138,9 @@ describe('useClientStripe', () => {
     })
   })
 
-  describe('manual load (manualClientLoad: true)', () => {
+  describe('load: manual', () => {
     beforeEach(() => {
-      stripeConfig().manualClientLoad = true
+      stripeConfig().load = 'manual'
     })
 
     it('does not load on mount', async () => {
@@ -178,7 +178,7 @@ describe('useClientStripe', () => {
 
   describe('concurrency and errors', () => {
     it('gives each concurrent call the instance for the key it asked for', async () => {
-      stripeConfig().manualClientLoad = true
+      stripeConfig().load = 'manual'
       stripeJs.manual = true
       const composable = await mountHarness()
 
@@ -194,7 +194,7 @@ describe('useClientStripe', () => {
 
     // A shop that switches the connected account in one reactive object
     it('loads the options as they were when loadStripe() was called', async () => {
-      stripeConfig().manualClientLoad = true
+      stripeConfig().load = 'manual'
       const composable = await mountHarness()
       const options = reactive({ stripeAccount: 'acct_A' })
 
@@ -208,7 +208,7 @@ describe('useClientStripe', () => {
     })
 
     it('never shares an instance of an account that was set after the call', async () => {
-      stripeConfig().manualClientLoad = true
+      stripeConfig().load = 'manual'
       const composable = await mountHarness()
       const options = reactive<{ stripeAccount?: string }>({ stripeAccount: undefined })
 
@@ -220,7 +220,7 @@ describe('useClientStripe', () => {
     })
 
     it('isLoading describes the shared instance only, not loads of separate instances', async () => {
-      stripeConfig().manualClientLoad = true
+      stripeConfig().load = 'manual'
       stripeJs.manual = true
       const composable = await mountHarness()
 
@@ -261,7 +261,7 @@ describe('useClientStripe', () => {
     })
 
     it('returns null and resets isLoading when Stripe.js fails to load, and can retry', async () => {
-      stripeConfig().manualClientLoad = true
+      stripeConfig().load = 'manual'
       const error = vi.spyOn(console, 'error').mockImplementation(() => {})
       stripeJs.loadStripe.mockImplementationOnce(() => Promise.reject(new Error('network down')))
       const composable = await mountHarness()
@@ -274,7 +274,7 @@ describe('useClientStripe', () => {
     })
 
     it('warns and returns null when no publishable key is configured', async () => {
-      stripeConfig().manualClientLoad = true
+      stripeConfig().load = 'manual'
       const config = stripeConfig()
       const key = config.publishableKey
       config.publishableKey = ''
@@ -292,7 +292,7 @@ describe('useClientStripe', () => {
     })
 
     it('returns an instance that was set by hand when no publishable key is configured', async () => {
-      stripeConfig().manualClientLoad = true
+      stripeConfig().load = 'manual'
       const config = stripeConfig()
       const key = config.publishableKey
       config.publishableKey = ''
@@ -381,7 +381,7 @@ describe('useClientStripe', () => {
   // The page that causes the mismatches is in test/e2e/hybrid.spec.ts
   describe('while a page of the server hydrates', () => {
     beforeEach(() => {
-      stripeConfig().manualClientLoad = true
+      stripeConfig().load = 'manual'
       Object.assign(useNuxtApp(), { isHydrating: true })
       useNuxtApp().payload.serverRendered = true
     })
@@ -464,7 +464,7 @@ describe('useClientStripe', () => {
 
   describe('arguments', () => {
     beforeEach(() => {
-      stripeConfig().manualClientLoad = true
+      stripeConfig().load = 'manual'
     })
 
     it('ignores a non-string key, so @click="loadStripe" loads the configured instance', async () => {

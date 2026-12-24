@@ -1,9 +1,7 @@
 import type Stripe from 'stripe'
 import { useRuntimeConfig } from 'nitropack/runtime'
+import type { StripeAccountScope, StripeRequestEvent } from '../../types'
 import { resolveStripe } from '../core'
-import type { StripeRequestEvent } from '../core'
-
-export type { StripeRequestEvent }
 
 /**
  * useServerStripe composable
@@ -17,5 +15,12 @@ export type { StripeRequestEvent }
  * @throws {Error} When the configured key is not a secret key (pk_... / whsec_...)
  * @throws {Error} When called without the H3 event of the current request
  */
-export const useServerStripe = (event: StripeRequestEvent): Stripe =>
-  resolveStripe(event, () => useRuntimeConfig(event as Parameters<typeof useRuntimeConfig>[0]))
+export function useServerStripe(event: StripeRequestEvent): Stripe
+// Not one signature with an optional scope: `undefined` has to be a type error
+// eslint-disable-next-line @typescript-eslint/unified-signatures
+export function useServerStripe(event: StripeRequestEvent, scope: StripeAccountScope): Stripe
+export function useServerStripe(event: StripeRequestEvent, ...scope: [StripeAccountScope?]): Stripe {
+  // Not ignored: the request would run on the platform account
+  if (scope.length) throw new Error('not implemented')
+  return resolveStripe(event, () => useRuntimeConfig(event as Parameters<typeof useRuntimeConfig>[0]))
+}

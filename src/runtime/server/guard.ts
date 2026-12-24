@@ -1,4 +1,5 @@
-import { describeModeMismatch, isWrongSecretKey } from '../utils/keys'
+import { formatStripeMessage, NuxtStripeError } from '../errors'
+import { isWrongSecretKey, modeMismatch } from '../utils/keys'
 import { findPublicSecret } from '../utils/secretKey'
 
 // Must not import `stripe`: this runs on every server start, also for apps and cold starts that
@@ -25,7 +26,7 @@ export function assertNoPublicSecret(config: unknown): void {
   const path = findPublicSecret((config as RuntimeConfigLike | undefined)?.public)
   if (path === undefined) return
   const source = path === 'stripe.publishableKey' ? 'NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY' : `runtimeConfig.public.${path}`
-  throw new Error(`[@shooteger/nuxt-stripe] ${source} is a secret key (sk_... / rk_... / whsec_...). It would be sent to every visitor, so the server refuses to run with it. Only your publishable key (pk_...) belongs there, put the secret key in NUXT_STRIPE_SECRET_KEY.`)
+  throw new NuxtStripeError('NUXT_STRIPE_E006', { found: source })
 }
 
 // The guard is registered twice (see src/module.ts), but its warnings are only needed once. Not a
@@ -47,11 +48,11 @@ export function guardRuntimeConfig(config: unknown): void {
   const secretKey = stripe?.secretKey
   const publishableKey = publicConfig?.stripe?.publishableKey
   if (isWrongSecretKey(secretKey)) {
-    console.error('[@shooteger/nuxt-stripe] The configured secret key is a publishable key (pk_...) or a webhook secret (whsec_...). useServerStripe() will throw. Set NUXT_STRIPE_SECRET_KEY to your secret key (sk_... or rk_...).')
+    console.error(formatStripeMessage('NUXT_STRIPE_E002'))
   }
 
-  const mismatch = describeModeMismatch(secretKey, publishableKey)
-  if (mismatch) console.warn(`[@shooteger/nuxt-stripe] ${mismatch}`)
+  const mismatch = modeMismatch(secretKey, publishableKey)
+  if (mismatch) console.warn(formatStripeMessage('NUXT_STRIPE_E007', mismatch))
 
   // Names used by v1 and @unlok-co/nuxt-stripe. Only when the key is missing: otherwise the variable
   // may belong to the app itself (`runtimeConfig.stripeKey`)
@@ -60,7 +61,7 @@ export function guardRuntimeConfig(config: unknown): void {
     [publishableKey, 'NUXT_PUBLIC_STRIPE_KEY', 'NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY'],
   ] as const) {
     if (!key && env(legacy)) {
-      console.warn(`[@shooteger/nuxt-stripe] ${legacy} is set, but it is no longer read. Rename it to ${current}.`)
+      console.warn(formatStripeMessage('NUXT_STRIPE_E008', { [legacy]: `now ${current}` }))
     }
   }
 }

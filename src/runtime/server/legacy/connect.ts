@@ -1,0 +1,25 @@
+import { defineEventHandler } from 'h3'
+import type { EventHandler, EventHandlerRequest, H3Event } from 'h3'
+import type { StripeRequestEvent } from '../../types'
+import { handleStripeAccountSession, onboardingLink } from '../connect'
+import type { StripeAccountSessionOptions, StripeOnboardingLinkOptions } from '../connect'
+import { adapter } from './adapter'
+
+export { getStripeAccountState } from '../account-state'
+
+/**
+ * Creates a link to the onboarding of a connected account. It does not authorise: whoever has the
+ * link can enter identity and bank details, so take `account` from the record of the signed-in user.
+ */
+export function createStripeOnboardingLink(
+  event: StripeRequestEvent,
+  options: StripeOnboardingLinkOptions,
+): Promise<{ url: string, expiresAt: Date }> {
+  return onboardingLink(adapter, event, options)
+}
+
+/** A POST route that answers with the client secret of an account session, for Connect components */
+export function defineStripeAccountSession(options: StripeAccountSessionOptions<H3Event>): EventHandler<EventHandlerRequest, Promise<{ clientSecret: string }>> {
+  return defineEventHandler(event =>
+    handleStripeAccountSession(adapter, options, event) as Promise<unknown> as Promise<{ clientSecret: string }>)
+}

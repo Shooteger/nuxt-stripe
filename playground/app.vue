@@ -18,7 +18,7 @@
 <script setup lang="ts">
 import { useClientStripe } from "#imports";
 
-// manualClientLoad: true is set in nuxt.config.ts
+// client.load: 'manual' is set in nuxt.config.ts
 // This means we control when and where Stripe loads instead of auto-loading on mount
 const { loadStripe, stripe } = useClientStripe();
 

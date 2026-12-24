@@ -16,12 +16,12 @@ export function isWrongSecretKey(value: unknown): boolean {
 }
 
 /**
- * Describes a test key next to a live key, or returns undefined when the modes match or one of
- * them is unknown. The text never contains a key.
+ * The modes of a test key next to a live key, or undefined when they match or one of them is
+ * unknown. Contains no key, so the result is safe to print.
  */
-export function describeModeMismatch(secretKey: unknown, publishableKey: unknown): string | undefined {
+export function modeMismatch(secretKey: unknown, publishableKey: unknown): { 'secret key': string, 'publishable key': string } | undefined {
   const secretMode = keyMode(secretKey)
   const publishableMode = keyMode(publishableKey)
   if (!secretMode || !publishableMode || secretMode === publishableMode) return undefined
-  return `The secret key is a ${secretMode} key, but the publishable key is a ${publishableMode} key. Stripe.js cannot use objects created in the other mode, so payments will fail. Use two keys of the same mode.`
+  return { 'secret key': secretMode, 'publishable key': publishableMode }
 }

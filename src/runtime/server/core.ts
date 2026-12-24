@@ -1,20 +1,13 @@
 import Stripe from 'stripe'
+import { NuxtStripeError } from '../errors'
+import type { StripeRequestEvent } from '../types'
 import { isWrongSecretKey } from '../utils/keys'
 import { env } from './guard'
 
 // Everything the server side does, without an import from a server runtime. Nuxt 5 (and Nuxt 4 with
-// Nitro 3) runs the files in `services/` and `plugins/`, which import from `nuxt/server`. Nitro 2
-// runs the ones in `legacy/`, which import from `nitropack/runtime`. Both only pass on the config.
+// Nitro 3) runs the files in `services/`, which import from `nuxt/server`. Nitro 2 runs the ones in
+// `legacy/`, which import from `nitropack/runtime`. Both only pass on the config.
 // The startup check is in guard.ts.
-
-/**
- * The part of the request event that is used here. Structural on purpose: with `H3Event`, an event
- * typed by another h3 version (a second copy in the project, `nuxt/server`) is rejected by TypeScript.
- */
-export interface StripeRequestEvent {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  context: Record<string, any>
-}
 
 type StripeOptions = ConstructorParameters<typeof Stripe>[1]
 
@@ -31,7 +24,7 @@ export function resolveStripe(event: StripeRequestEvent, readConfig: () => unkno
   // The instance is cached on the event, so there is nothing to work with outside a request
   // (Nitro plugins, tasks) or when the handler forgot to pass its event on
   if (!event || typeof event !== 'object' || !event.context) {
-    throw new Error('[@shooteger/nuxt-stripe] useServerStripe(event) needs the H3 event of the current request. Pass the `event` of your event handler.')
+    throw new NuxtStripeError('NUXT_STRIPE_E003')
   }
 
   // Return existing instance if already initialized in event context
@@ -45,13 +38,11 @@ export function resolveStripe(event: StripeRequestEvent, readConfig: () => unkno
   // stripe-node would throw "Neither apiKey nor config.authenticator provided" here anyway;
   // throw an error that says what to configure instead
   if (!secretKey) {
-    throw new Error(env('NUXT_STRIPE_KEY')
-      ? '[@shooteger/nuxt-stripe] No secret key configured. NUXT_STRIPE_KEY is set, but it is no longer read: rename it to NUXT_STRIPE_SECRET_KEY.'
-      : '[@shooteger/nuxt-stripe] No secret key configured. Set NUXT_STRIPE_SECRET_KEY in your .env')
+    throw new NuxtStripeError('NUXT_STRIPE_E001', env('NUXT_STRIPE_KEY') ? { 'no longer read': 'NUXT_STRIPE_KEY' } : undefined)
   }
 
   if (isWrongSecretKey(secretKey)) {
-    throw new Error('[@shooteger/nuxt-stripe] The configured secret key is a publishable key (pk_...) or a webhook secret (whsec_...). Stripe rejects every request made with it. Set NUXT_STRIPE_SECRET_KEY to your secret key (sk_... or rk_...).')
+    throw new NuxtStripeError('NUXT_STRIPE_E002')
   }
 
   // @docs — https://stripe.com/docs/api/versioning

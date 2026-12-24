@@ -1,8 +1,11 @@
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   addImports,
   addNitroPlugin,
+  addPlugin,
   addRendererPlugin,
   addServerImports,
   addTypeTemplate,
@@ -16,31 +19,47 @@ import type { NuxtModule } from "@nuxt/schema";
 import { createDefu } from "defu";
 import type Stripe from "stripe";
 import type { StripeConstructorOptions } from "@stripe/stripe-js";
-import { version } from "../package.json";
-import { describeModeMismatch, isWrongSecretKey } from "./runtime/utils/keys.ts";
-import { findPublicSecret, findSecret } from "./runtime/utils/secretKey.ts";
-
-type StripeConfig = ConstructorParameters<typeof Stripe>[1];
-
-export interface ServerStripeOptions {
-  secretKey?: string;
-  /** @deprecated Name used by v1 and `@unlok-co/nuxt-stripe`. Use `secretKey`. */
-  key?: string;
-  options?: StripeConfig;
-}
-
-export interface ClientStripeOptions {
-  publishableKey?: string;
-  /** @deprecated Name used by v1 and `@unlok-co/nuxt-stripe`. Use `publishableKey`. */
-  key?: string;
-  options?: StripeConstructorOptions;
-  manualClientLoad?: boolean;
-}
+import { peerDependencies, version } from "../package.json";
+import { formatStripeMessage, NuxtStripeError } from "./runtime/errors.ts";
+import type { StripeErrorCode, StripeWarning } from "./runtime/errors.ts";
+import { isWrongSecretKey, modeMismatch } from "./runtime/utils/keys.ts";
+import { findPublicSecret, findSecret, redactSecrets } from "./runtime/utils/secretKey.ts";
+import { setupSecurity } from "./security.ts";
+import { findWebhookRoutes } from "./webhook-routes.ts";
 
 export interface ModuleOptions {
-  server: ServerStripeOptions;
-  client: ClientStripeOptions & { manualClientLoad?: boolean };
+  server: {
+    secretKey?: string;
+    /** Options of the Stripe client. For a connected account use `useServerStripe(event, { stripeAccount })` */
+    options?: Omit<NonNullable<ConstructorParameters<typeof Stripe>[1]>, "stripeAccount" | "stripeContext">;
+    /**
+     * Signing secrets of your webhook endpoints by name. `platform` and `connect` are predefined, so
+     * NUXT_STRIPE_WEBHOOK_SECRETS_PLATFORM and NUXT_STRIPE_WEBHOOK_SECRETS_CONNECT work. Any other
+     * name needs an entry here (may be `''`), otherwise its env variable is not read.
+     */
+    webhookSecrets?: Record<string, string>;
+  };
+  client: {
+    publishableKey?: string;
+    options?: StripeConstructorOptions;
+    /**
+     * - `mounted`: when the first component that uses it is mounted
+     * - `manual`: with `loadStripe()`
+     * - `global`: on every page, which Stripe recommends for its fraud detection
+     * @default 'mounted'
+     */
+    load?: "mounted" | "manual" | "global";
+    /** `false` turns off the signals that Stripe.js collects for fraud detection, e.g. without consent */
+    advancedFraudSignals?: boolean;
+    /** @deprecated Use `load: 'manual'`. Removed in 5.0 */
+    manualClientLoad?: boolean;
+  };
+  /** `'auto'` changes the config of nuxt-security and nuxt-csurf, `false` silences the hint */
+  security?: "auto" | false;
 }
+
+type ServerConfig = ModuleOptions["server"];
+type ClientConfig = ModuleOptions["client"];
 
 // Merges runtimeConfig (first argument, wins) over the module options:
 // - an empty string does not override a value, so the usual `runtimeConfig: { stripe: { secretKey: '' } }`
@@ -56,22 +75,14 @@ const mergeConfig = createDefu((object, key, value) => {
   }
 });
 
-// Removes the `key` of v1 and @unlok-co/nuxt-stripe from a config and returns it, or undefined when
-// there is none. Always removed: a leftover would be serialized a second time, and Nitro would fill
-// it from the env.
-function takeLegacyKey(config: unknown): string | undefined {
-  if (!isPlainObject(config) || !("key" in config)) return undefined;
-  const { key } = config;
-  delete config.key;
-  return typeof key === "string" ? key : "";
-}
-
-function isInstalled(id: string, rootDir: string): boolean {
-  try {
-    createRequire(`${rootDir}/`).resolve(id);
-    return true;
-  } catch {
-    return false;
+// Not `require('<id>/package.json')`: stripe does not export that file
+function installedVersion(id: string, rootDir: string): string | undefined {
+  for (const dir of createRequire(`${rootDir}/`).resolve.paths(id) ?? []) {
+    try {
+      return JSON.parse(readFileSync(join(dir, id, "package.json"), "utf8")).version;
+    } catch {
+      // Not in this node_modules
+    }
   }
 }
 
@@ -115,12 +126,20 @@ const module: NuxtModule<ModuleOptions> = defineNuxtModule<ModuleOptions>({
     },
   },
   defaults: {
-    server: { secretKey: '', options: {} },
-    client: { manualClientLoad: false, publishableKey: '', options: {} },
+    server: { secretKey: '', options: {}, webhookSecrets: { platform: '', connect: '' } },
+    // Without `load`: a default would hide whether the app has set it, see `manualClientLoad` below
+    client: { publishableKey: '', options: {}, advancedFraudSignals: true },
   },
-  setup(options, nuxt) {
+  async setup(options, nuxt) {
     const { resolve } = createResolver(import.meta.url);
     const logger = useLogger("@shooteger/nuxt-stripe");
+
+    const warnings: StripeWarning[] = [];
+    function warn(code: StripeErrorCode, details?: Record<string, string>) {
+      const message = formatStripeMessage(code, details);
+      warnings.push({ code, message });
+      logger.warn(message);
+    }
 
     // Written through untyped views: the RuntimeConfig type Nuxt generates for the consuming app
     // is derived from that app's config, so assigning to it directly does not type-check there.
@@ -128,79 +147,102 @@ const module: NuxtModule<ModuleOptions> = defineNuxtModule<ModuleOptions>({
     const privateConfig = nuxt.options.runtimeConfig as Record<string, unknown>;
 
     // The public runtime config is sent to every visitor: refuse to build with a secret key anywhere
-    // in it. Before anything is moved or merged, so the error names the place the key is really in.
+    // in it. Before merging, so the error names the place the key is really in.
     const optionsSecret = findSecret(options.client, "stripe.client");
     const configSecret = findPublicSecret(publicConfig);
     const secretPath = optionsSecret ?? (configSecret && `runtimeConfig.public.${configSecret}`);
-    if (secretPath) {
-      throw new Error(`[@shooteger/nuxt-stripe] \`${secretPath}\` is a secret key (sk_... / rk_... / whsec_...). It would be exposed to the browser. Only your publishable key (pk_...) belongs there, as \`publishableKey\`. Put the secret key in \`stripe.server.secretKey\` or NUXT_STRIPE_SECRET_KEY.`);
-    }
+    if (secretPath) throw new NuxtStripeError("NUXT_STRIPE_B001", { found: secretPath });
 
-    // runtimeConfig first, it wins over the module options
-    const legacyKeys = ([
-      ["runtimeConfig.stripe", "secretKey", privateConfig.stripe],
-      ["stripe.server", "secretKey", options.server],
-      ["runtimeConfig.public.stripe", "publishableKey", publicConfig.stripe],
-      ["stripe.client", "publishableKey", options.client],
-    ] as const).map(([source, name, config]) => ({ source, name, key: takeLegacyKey(config) }));
+    // The name used by v1 and @unlok-co/nuxt-stripe. Ignoring it would leave the app without a key
+    const removed = Object.entries({
+      "stripe.server.key": options.server,
+      "stripe.client.key": options.client,
+      "runtimeConfig.stripe.key": privateConfig.stripe,
+      "runtimeConfig.public.stripe.key": publicConfig.stripe,
+    }).filter(([, config]) => isPlainObject(config) && "key" in config);
+    if (removed.length) {
+      throw new NuxtStripeError("NUXT_STRIPE_B005", { found: removed.map(([path]) => path).join(", ") });
+    }
 
     const clientConfig = mergeConfig(
-      (publicConfig.stripe ?? {}) as Partial<ClientStripeOptions>,
+      (publicConfig.stripe ?? {}) as Partial<ClientConfig>,
       options.client
-    ) as ClientStripeOptions;
+    ) as ClientConfig;
     publicConfig.stripe = clientConfig;
 
+    const { manualClientLoad } = clientConfig;
+    delete clientConfig.manualClientLoad;
+    clientConfig.load ||= manualClientLoad ? "manual" : "mounted";
+    if (manualClientLoad !== undefined) warn("NUXT_STRIPE_B006");
+
     const serverConfig = mergeConfig(
-      (privateConfig.stripe ?? {}) as Partial<ServerStripeOptions>,
+      (privateConfig.stripe ?? {}) as Partial<ServerConfig>,
       options.server
-    ) as ServerStripeOptions;
+    ) as ServerConfig;
     privateConfig.stripe = serverConfig;
 
-    // Only fills a gap: a leftover must not replace the key that is configured with the new name
-    for (const { source, name, key } of legacyKeys) {
-      if (key === undefined) continue;
-      const config: { secretKey?: string; publishableKey?: string } = name === "secretKey" ? serverConfig : clientConfig;
-      if (key && config[name]) {
-        logger.warn(`\`${source}.key\` is ignored, because \`${name}\` is configured as well. Remove the old name.`);
-        continue;
-      }
-      if (key) config[name] = key;
-      const variable = name === "secretKey" ? "NUXT_STRIPE_SECRET_KEY" : "NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY";
-      logger.warn(`\`${source}.key\` is now \`${source}.${name}\` (env variable: ${variable}). The old name still works in the config, but will be removed in the next major version.`);
-    }
-
     if (isWrongSecretKey(serverConfig.secretKey)) {
-      throw new Error("[@shooteger/nuxt-stripe] `stripe.server.secretKey` (`runtimeConfig.stripe.secretKey`) is a publishable key (pk_...) or a webhook secret (whsec_...). Stripe rejects every request made with it. Put your secret key (sk_... or rk_...) there, or leave it out and set NUXT_STRIPE_SECRET_KEY.");
+      throw new NuxtStripeError("NUXT_STRIPE_B002");
     }
 
     // Keys that only exist in the environment of the running server are checked by the guard below
-    const mismatch = describeModeMismatch(serverConfig.secretKey, clientConfig.publishableKey);
-    if (mismatch) logger.warn(mismatch);
+    const mismatch = modeMismatch(serverConfig.secretKey, clientConfig.publishableKey);
+    if (mismatch) warn("NUXT_STRIPE_B003", mismatch);
+
+    for (const name of ["stripeAccount", "stripeContext"]) {
+      if (serverConfig.options && name in serverConfig.options) {
+        throw new NuxtStripeError("NUXT_STRIPE_B007", { found: `stripe.server.options.${name}` });
+      }
+    }
+
+    for (const [name, secret] of Object.entries(serverConfig.webhookSecrets ?? {})) {
+      const isValid = typeof secret === "string" && /^(?:whsec_|$)/.test(secret.trim());
+      if (!isValid || !/^[a-z][A-Za-z0-9]*$/.test(name)) {
+        throw new NuxtStripeError("NUXT_STRIPE_B008", { found: redactSecrets(name) });
+      }
+    }
 
     // Runtime config is serialized as JSON into the server bundle: functions vanish and class
     // instances (httpClient, httpAgent, ...) turn into plain objects that break the Stripe client
     // on its first request. Remove them here, so what the warning says is what happens.
     const dropped = serverConfig.options ? stripUnserializable(serverConfig.options as Record<string, unknown>, "") : [];
     if (dropped.length) {
-      logger.warn(`\`stripe.server.options\` contains values that cannot be passed through the runtime config and are dropped: ${dropped.join(", ")}. Create the Stripe client yourself (\`new Stripe(key, options)\`) if you need them.`);
+      warn("NUXT_STRIPE_B004", { dropped: dropped.join(", ") });
     }
 
     const runtimeDir = fileURLToPath(new URL("./runtime", import.meta.url));
     nuxt.options.build.transpile.push(runtimeDir);
 
+    const installed = {
+      "stripe": installedVersion("stripe", nuxt.options.rootDir),
+      "@stripe/stripe-js": installedVersion("@stripe/stripe-js", nuxt.options.rootDir),
+    };
+    for (const id of ["stripe", "@stripe/stripe-js"] as const) {
+      const major = installed[id]?.split(".")[0];
+      if (major && !peerDependencies[id].includes(`^${major}.`)) {
+        warn("NUXT_STRIPE_B010", { [id]: `${installed[id]} is installed, supported is ${peerDependencies[id]}` });
+      }
+    }
+
     // Pre-bundle Stripe.js in dev: Vite otherwise discovers it on the first useClientStripe() call
     // and reloads the page. Only when it is installed, it is an optional peer dependency.
-    if (isInstalled("@stripe/stripe-js", nuxt.options.rootDir)) {
+    if (installed["@stripe/stripe-js"]) {
       extendViteConfig((config) => {
         const include = ((config.optimizeDeps ??= {}).include ??= []);
-        if (!include.includes("@stripe/stripe-js")) include.push("@stripe/stripe-js");
+        if (!include.includes("@stripe/stripe-js/pure")) include.push("@stripe/stripe-js/pure");
       });
     }
 
     // Not through the `imports:dirs` hook: Nuxt skips that one with `imports: { scan: false }`
     addImports([
       { name: "useClientStripe", from: resolve(runtimeDir, "composables/useClientStripe") },
+      { name: "useStripeElements", from: resolve(runtimeDir, "composables/useStripeElements") },
+      { name: "classifyStripeError", from: resolve(runtimeDir, "utils/classifyStripeError") },
     ]);
+
+    if (clientConfig.load === "global") {
+      addPlugin({ src: resolve(runtimeDir, "plugins/stripe.client"), mode: "client" });
+    }
 
     // Server files exist twice: `nuxt` imports from nuxt/server (Nuxt 5, Nuxt 4 with Nitro 3),
     // `nitro2` from nitropack/runtime (Nuxt 3, Nuxt 4 by default). Kit picks the one that fits.
@@ -211,11 +253,21 @@ const module: NuxtModule<ModuleOptions> = defineNuxtModule<ModuleOptions>({
     const serverEntry = resolveServerVariant({ nuxt: server("services"), nitro2: server("legacy") });
     if (serverEntry) nuxt.options.alias["#stripe/server"] = serverEntry;
 
+    const serverImports = {
+      useServerStripe: "useServerStripe",
+      createServerStripe: "createServerStripe",
+      defineStripeWebhook: "defineStripeWebhook",
+      retryLater: "defineStripeWebhook",
+      createStripeOnboardingLink: "connect",
+      getStripeAccountState: "connect",
+      defineStripeAccountSession: "connect",
+    };
     addServerImports([
-      {
-        name: "useServerStripe",
-        from: { nuxt: server("services/useServerStripe"), nitro2: server("legacy/useServerStripe") },
-      },
+      ...Object.entries(serverImports).map(([name, file]) => ({
+        name,
+        from: { nuxt: server(`services/${file}`), nitro2: server(`legacy/${file}`) },
+      })),
+      { name: "classifyStripeError", from: resolve(runtimeDir, "utils/classifyStripeError") },
     ]);
 
     // Covers what the check above cannot see: a secret key in a NUXT_PUBLIC_* variable of the server.
@@ -223,30 +275,46 @@ const module: NuxtModule<ModuleOptions> = defineNuxtModule<ModuleOptions>({
     // - as a Nitro plugin it stops the server at startup, but @nuxt/kit 4.7 skips Nitro plugins on
     //   Nuxt 5 with nitropack, and a secret key would be rendered into every page
     // - as a renderer plugin it covers every host that renders pages: they answer 500 instead
-    const guard = server("plugins/publishableKeyGuard");
+    const guard = server("services/publishableKeyGuard");
     const legacyGuard = server("legacy/publishableKeyGuard");
     addNitroPlugin({ nitro3: guard, nitro2: legacyGuard });
     addRendererPlugin({ nuxt: guard, nitro2: legacyGuard });
 
+    // Nitro 2 types its hooks in the first module, `useServerHooks()` of Nuxt in the second one
+    const hooks = Object.entries({
+      "stripe:client": "StripeClientHook",
+      "stripe:request": "StripeRequestHook",
+      "stripe:webhook": "StripeWebhookHook",
+      "stripe:webhook:error": "StripeWebhookErrorHook",
+    }).map(([name, type]) => `    '${name}': (payload: import('${resolve(runtimeDir, "types")}').${type}) => void | Promise<void>`).join("\n");
     addTypeTemplate({
       filename: "types/nuxt-stripe.d.ts",
-      getContents: () => `declare module 'h3' {
-  interface H3EventContext {
-    /** Per-request Stripe instance cached by useServerStripe() */
-    _stripe?: import('stripe').default
+      getContents: () => `declare module 'nitropack/types' {
+  interface NitroRuntimeHooks {
+${hooks}
   }
 }
 
 declare module 'nuxt/schema' {
-  interface RequestEventContext {
-    /** Per-request Stripe instance cached by useServerStripe() */
-    _stripe?: import('stripe').default
+  interface NuxtServerHooks {
+${hooks}
   }
 }
 
 export {}
 `,
     }, { nitro: true, nuxt: true });
+
+    // Every module has registered its handlers and set its options by then
+    nuxt.hook("modules:done", async () => {
+      warnings.push(...setupSecurity(nuxt, options, await findWebhookRoutes(nuxt), logger));
+    });
+
+    if (nuxt.options.dev) {
+      addNitroPlugin({ nitro3: server("services/devtools"), nitro2: server("legacy/devtools") });
+      const { setupDevtools } = await import("./devtools/index.ts");
+      setupDevtools(nuxt, warnings, logger);
+    }
   },
 });
 

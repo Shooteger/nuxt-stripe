@@ -85,11 +85,11 @@ describe("@shooteger/nuxt-stripe Module", async () => {
       expect(response.maxNetworkRetries).toBe(3);
     });
 
-    it("is auto-imported in server routes and cached on event.context", async () => {
-      const response = await $fetch<{ version: string; cached: boolean }>("/api/auto-import");
+    it("is auto-imported in server routes", async () => {
+      const response = await $fetch<{ version: string; sameInstance: boolean }>("/api/auto-import");
 
       expect(response.version).toMatch(/^\d+\.\d+\.\d+$/);
-      expect(response.cached).toBe(true);
+      expect(response.sameInstance).toBe(true);
     });
   });
 

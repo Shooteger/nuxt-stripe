@@ -10,8 +10,15 @@ const runtime = vi.hoisted(() => ({
   nitro2: vi.fn(),
 }))
 
-vi.mock('nuxt/server', () => ({ useRuntimeConfig: (...args: unknown[]) => runtime.nuxt(...args) }))
-vi.mock('nitropack/runtime', () => ({ useRuntimeConfig: (...args: unknown[]) => runtime.nitro2(...args) }))
+vi.mock('nuxt/server', () => ({
+  useRuntimeConfig: (...args: unknown[]) => runtime.nuxt(...args),
+  defineEventHandler: vi.fn(),
+  getRequestHeader: vi.fn(),
+  getRequestURL: vi.fn(),
+  isNuxtError: vi.fn(),
+  useServerHooks: vi.fn(),
+}))
+vi.mock('nitropack/runtime', () => ({ useNitroApp: vi.fn(), useRuntimeConfig: (...args: unknown[]) => runtime.nitro2(...args) }))
 
 function fakeEvent(): H3Event {
   return { context: {} } as unknown as H3Event
@@ -63,7 +70,7 @@ describe.each([
     runtime.config.stripe.secretKey = secretKey as string
     const event = fakeEvent()
 
-    expect(() => useServerStripe(event)).toThrowError(/Set NUXT_STRIPE_SECRET_KEY/)
+    expect(() => useServerStripe(event)).toThrowError(/NUXT_STRIPE_E001/)
     expect(event.context._stripe).toBeUndefined()
   })
 
@@ -71,7 +78,7 @@ describe.each([
     vi.stubEnv('NUXT_STRIPE_KEY', 'sk_live_from_old_env')
     runtime.config.stripe.secretKey = ''
 
-    expect(() => useServerStripe(fakeEvent())).toThrowError(/NUXT_STRIPE_KEY is set.*rename it to NUXT_STRIPE_SECRET_KEY/)
+    expect(() => useServerStripe(fakeEvent())).toThrowError(/NUXT_STRIPE_E001.*no longer read: NUXT_STRIPE_KEY/)
     expect(() => useServerStripe(fakeEvent())).not.toThrowError(/sk_live_from_old_env/)
   })
 
@@ -79,7 +86,7 @@ describe.each([
     runtime.config.stripe.secretKey = key
     const event = fakeEvent()
 
-    expect(() => useServerStripe(event)).toThrowError(/publishable key \(pk_\.\.\.\) or a webhook secret/)
+    expect(() => useServerStripe(event)).toThrowError(/NUXT_STRIPE_E002/)
     expect(() => useServerStripe(event)).not.toThrowError(/wrong_slot/)
     expect(event.context._stripe).toBeUndefined()
   })
@@ -96,13 +103,13 @@ describe.each([
     ['an object without context', {}],
     ['a string', 'event'],
   ])('throws an actionable error when called without an H3 event (%s)', (_label, event) => {
-    expect(() => useServerStripe(event as unknown as H3Event)).toThrowError(/needs the H3 event/)
+    expect(() => useServerStripe(event as unknown as H3Event)).toThrowError(/NUXT_STRIPE_E003/)
   })
 
   it('throws the secret key error when the module config is missing from the runtime config', () => {
     readConfig.mockImplementation(() => ({}))
 
-    expect(() => useServerStripe(fakeEvent())).toThrowError(/NUXT_STRIPE_SECRET_KEY/)
+    expect(() => useServerStripe(fakeEvent())).toThrowError(/NUXT_STRIPE_E001/)
   })
 
   it('works without options in the runtime config', () => {

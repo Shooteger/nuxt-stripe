@@ -3,7 +3,7 @@ export default defineNuxtConfig({
   devtools: { enabled: true },
   stripe: {
     client: {
-      manualClientLoad: true,
+      load: 'manual',
     },
     server: {},
   },

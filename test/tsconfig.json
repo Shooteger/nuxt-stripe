@@ -9,6 +9,9 @@
   "include": [
     "./*.ts",
     "./unit/**/*.ts",
+    "./utils/**/*.ts",
+    "./recipes/**/*.ts",
+    "./devtools/**/*.ts",
     "./nuxt/**/*.ts",
     "./types/**/*.ts",
     // Nitro auto-import globals for the fixture routes pulled in by the typed $fetch in basic.test.ts

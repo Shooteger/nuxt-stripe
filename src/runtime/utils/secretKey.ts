@@ -36,3 +36,11 @@ export function findSecret(value: unknown, path = '', test = isSecret): string |
 export function findPublicSecret(config: unknown): string | undefined {
   return findSecret((config as { stripe?: unknown } | undefined)?.stripe, 'stripe') ?? findSecret(config, '', containsSecret)
 }
+
+/** Replaces keys, signing secrets and client secrets in a text that is going to be logged */
+export function redactSecrets(text: string): string {
+  // No lookbehind: this file is part of the browser bundle, and older Safari versions cannot parse it
+  return text
+    .replace(/(^|[^A-Za-z0-9])(sk|rk|ek|whsec)_[^\s"'`,;()<>]+/g, '$1$2_***')
+    .replace(/_secret_[^\s"'`,;()<>]+/g, '_secret_***')
+}
