@@ -42,5 +42,7 @@ export function redactSecrets(text: string): string {
   // No lookbehind: this file is part of the browser bundle, and older Safari versions cannot parse it
   return text
     .replace(/(^|[^A-Za-z0-9])(sk|rk|ek|whsec)_[^\s"'`,;()<>]+/g, '$1$2_***')
+    // Right behind a letter or digit only the full shape counts: `\nsk_live_` in JSON, `%3Dsk_live_`
+    .replace(/((?:sk|rk|ek)_(?:org_)?(?:test|live)|whsec)_[A-Za-z0-9]+/g, '$1_***')
     .replace(/_secret_[^\s"'`,;()<>]+/g, '_secret_***')
 }

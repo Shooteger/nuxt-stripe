@@ -50,6 +50,9 @@ describe('describeCause', () => {
     'whsec_LEAK/+=LEAK',
     'No such intent: pi_1_secret_LEAK',
     'accs_secret__LEAK',
+    '{"env":"A=1\\nsk_live_LEAK"}',
+    'https://example.com/?key%3Drk_test_LEAK',
+    '\u001B[31mwhsec_LEAK',
   ])('replaces keys and client secrets in the text (%s)', (message) => {
     expect(describeCause(new Error(message))).not.toContain('LEAK')
   })
