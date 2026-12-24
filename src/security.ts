@@ -3,7 +3,7 @@ import type { useLogger } from '@nuxt/kit'
 import type { Nuxt } from '@nuxt/schema'
 import { defu } from 'defu'
 import type { ModuleOptions } from './module'
-import { formatStripeMessage } from './runtime/errors'
+import { stripeMessage } from './runtime/errors'
 import type { StripeWarning } from './runtime/errors'
 import { isDynamic, matchesRoute } from './webhook-routes'
 import type { StripeWebhookRoute } from './webhook-routes'
@@ -123,7 +123,7 @@ export function setupSecurity(
     if (isEmpty(blocking)) continue
 
     const reason = reasonAgainstAuto(nuxt, webhook)
-    const message = formatStripeMessage('NUXT_STRIPE_B009', { route, ...reason && { 'not changed by `auto`': reason } })
+    const message = stripeMessage('NUXT_STRIPE_B009', { route, ...reason && { 'not changed by `auto`': reason } })
       + snippet({ routeRules: { [route]: blocking } })
     warnings.push({ code: 'NUXT_STRIPE_B009', message })
     logger.warn(message)

@@ -189,10 +189,15 @@ export interface StripeWarning {
  * `details` is printed as it is: account ids, field and variable names are fine, a key, a signing
  * secret or a payload is not.
  */
-export function formatStripeMessage(code: StripeErrorCode, details: Record<string, string> = {}): string {
+export function formatStripeMessage(code: StripeErrorCode, details?: Record<string, string>): string {
+  return `[@shooteger/nuxt-stripe] ${stripeMessage(code, details)}`
+}
+
+/** The same without the name of the module, for a logger that adds it */
+export function stripeMessage(code: StripeErrorCode, details: Record<string, string> = {}): string {
   const { cause, fix } = ERRORS[code]
   const list = Object.entries(details).map(([name, value]) => `${name}: ${value}`).join(', ')
-  return `[@shooteger/nuxt-stripe] ${code}: ${cause}${list && ` (${list})`}. Fix: ${fix}.`
+  return `${code}: ${cause}${list && ` (${list})`}. Fix: ${fix}.`
 }
 
 // No `statusCode`, `statusMessage` or `data`: h3 copies those from a thrown error into the response

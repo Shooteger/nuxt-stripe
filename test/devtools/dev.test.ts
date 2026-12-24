@@ -58,7 +58,7 @@ async function dev(env: Record<string, string>) {
     await fetch(url)
     if ((await config()).mode === 'starting') throw new Error(output)
   }, { timeout: 60_000, interval: 250 })
-  return { url, send, config, tools }
+  return { call, send, config, tools }
 }
 
 describe('DevTools', { timeout: 90_000 }, () => {
@@ -76,6 +76,14 @@ describe('DevTools', { timeout: 90_000 }, () => {
     }
     // A page of another port cannot send JSON without asking first, and gets no permission
     expect((await send('tools/list', {}, { 'origin': 'http://127.0.0.1:1', 'content-type': 'text/plain' })).status).toBe(415)
+  })
+
+  it('sends a signed event to the webhook route and returns the result', async () => {
+    const { call, tools } = await dev({ NUXT_STRIPE_SECRET_KEY: TEST_KEY, NUXT_STRIPE_WEBHOOK_SECRETS_PLATFORM: 'whsec_platform_secret' })
+    await vi.waitFor(async () => expect(await tools()).toContain('nuxt-stripe_trigger'))
+
+    const { content } = await call('tools/call', { name: 'nuxt-stripe_trigger', arguments: { type: 'invoice.paid' } })
+    expect(JSON.parse(content[0].text)).toMatchObject({ status: 200, outcome: 'handled' })
   })
 
   it.each([

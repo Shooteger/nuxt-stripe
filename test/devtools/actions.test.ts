@@ -1,17 +1,13 @@
 import { createServer } from 'node:http'
 import type { IncomingHttpHeaders } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createActions, readOnlyReason } from '../../src/devtools/actions'
 import type { Setup } from '../../src/devtools/actions'
 import { registerAgentTools } from '../../src/devtools/agent'
 import type { AgentHost, Overview } from '../../src/devtools/agent'
 import { createState } from '../../src/devtools/state'
 import type { StripeDevtoolsSignRequest } from '../../src/runtime/server/devtools'
-
-vi.mock('../../src/test-utils/events', () => ({
-  mockStripeEvent: (type: string, options: object) => ({ id: 'evt_mock', type, ...options }),
-}))
 
 const received: { url?: string, headers: IncomingHttpHeaders, body: string }[] = []
 let answer = { status: 200, headers: {}, body: '{"received":true}' }
@@ -158,8 +154,17 @@ describe('trigger', () => {
     const { actions } = start()
 
     expect(await actions.trigger({ type: 'invoice.paid', account: 'acct_1' })).toEqual({ status: 500, code: 'NUXT_STRIPE_E015' })
-    expect(JSON.parse(received[0]!.body)).toEqual({ id: 'evt_mock', type: 'invoice.paid', account: 'acct_1', livemode: false })
+    expect(JSON.parse(received[0]!.body)).toMatchObject({ object: 'event', type: 'invoice.paid', account: 'acct_1', livemode: false })
     expect(received[0]!.headers).not.toHaveProperty('x-nuxt-stripe-replay')
+  })
+
+  it('names the account in the object of a v2 account event, as Stripe does', async () => {
+    const { actions } = start()
+    await actions.trigger({ type: 'v2.core.account.closed', account: 'acct_1' })
+
+    const event = JSON.parse(received[0]!.body)
+    expect(event).toMatchObject({ related_object: { id: 'acct_1', url: '/v2/core/accounts/acct_1' } })
+    expect(event).not.toHaveProperty('context')
   })
 
   it.each([

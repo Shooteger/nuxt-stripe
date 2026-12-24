@@ -160,7 +160,11 @@ export function createActions(options: {
       const route = path === undefined ? routes[0]! : routes.find(route => route === path)
       if (!route) throw new Error(`\`path\` is not a webhook route. ${list}`)
 
-      const event = mockStripeEvent(type as StripeWebhookEventType, { account, livemode: false })
+      // Stripe names the account of these events in the object they are about
+      const isAboutAccount = account && /^v2\.core\.account[.[]/.test(type)
+      const event = mockStripeEvent(type as StripeWebhookEventType, isAboutAccount
+        ? { object: { id: account, type: 'v2.core.account', url: `/v2/core/accounts/${account}` } }
+        : { account })
       return deliver(route, JSON.stringify(event), {})
     },
   }

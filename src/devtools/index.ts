@@ -6,7 +6,7 @@ import { BroadcastChannel } from 'node:worker_threads'
 import type { useLogger } from '@nuxt/kit'
 import type { Nuxt } from '@nuxt/schema'
 import { version } from '../../package.json'
-import { formatStripeMessage } from '../runtime/errors'
+import { stripeMessage } from '../runtime/errors'
 import type { StripeErrorCode, StripeWarning } from '../runtime/errors'
 import type { StripeDevtoolsMessage } from '../runtime/server/devtools'
 import { isWrongSecretKey, modeMismatch } from '../runtime/utils/keys'
@@ -95,7 +95,7 @@ export function setupDevtools(nuxt: Nuxt, warnings: readonly StripeWarning[], lo
     const report = state.server
     const { secret, publishable } = report?.maskedKeys ?? {}
     const found: StripeWarning[] = [...warnings]
-    const add = (code: StripeErrorCode, details?: Record<string, string>) => found.push({ code, message: formatStripeMessage(code, details) })
+    const add = (code: StripeErrorCode, details?: Record<string, string>) => found.push({ code, message: stripeMessage(code, details) })
     if (report?.mode === 'none') add('NUXT_STRIPE_E001')
     if (isWrongSecretKey(secret)) add('NUXT_STRIPE_E002')
     const mismatch = modeMismatch(secret, publishable)

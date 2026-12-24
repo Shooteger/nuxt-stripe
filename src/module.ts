@@ -20,10 +20,11 @@ import { createDefu } from "defu";
 import type Stripe from "stripe";
 import type { StripeConstructorOptions } from "@stripe/stripe-js";
 import { peerDependencies, version } from "../package.json";
-import { formatStripeMessage, NuxtStripeError } from "./runtime/errors.ts";
+import { NuxtStripeError, stripeMessage } from "./runtime/errors.ts";
 import type { StripeErrorCode, StripeWarning } from "./runtime/errors.ts";
 import { isWrongSecretKey, modeMismatch } from "./runtime/utils/keys.ts";
 import { findPublicSecret, findSecret, redactSecrets } from "./runtime/utils/secretKey.ts";
+import { setupDevtools } from "./devtools/index.ts";
 import { setupSecurity } from "./security.ts";
 import { findWebhookRoutes } from "./webhook-routes.ts";
 
@@ -136,7 +137,7 @@ const module: NuxtModule<ModuleOptions> = defineNuxtModule<ModuleOptions>({
 
     const warnings: StripeWarning[] = [];
     function warn(code: StripeErrorCode, details?: Record<string, string>) {
-      const message = formatStripeMessage(code, details);
+      const message = stripeMessage(code, details);
       warnings.push({ code, message });
       logger.warn(message);
     }
@@ -312,7 +313,6 @@ export {}
 
     if (nuxt.options.dev) {
       addNitroPlugin({ nitro3: server("services/devtools"), nitro2: server("legacy/devtools") });
-      const { setupDevtools } = await import("./devtools/index.ts");
       setupDevtools(nuxt, warnings, logger);
     }
   },

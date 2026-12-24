@@ -3,7 +3,7 @@ import type { Overview } from '../../src/devtools/agent'
 import { createState } from '../../src/devtools/state'
 import { buildPanel } from '../../src/devtools/view'
 import type { PanelData } from '../../src/devtools/view'
-import { formatStripeMessage } from '../../src/runtime/errors'
+import { stripeMessage } from '../../src/runtime/errors'
 
 const overview: Overview = {
   mode: 'test',
@@ -57,7 +57,7 @@ describe('buildPanel', () => {
   })
 
   it('shows the snippet of a warning as code', () => {
-    const message = `${formatStripeMessage('NUXT_STRIPE_B009', { route: '/api/webhook' })}\n\n{ "routeRules": {} }\n`
+    const message = `${stripeMessage('NUXT_STRIPE_B009', { route: '/api/webhook' })}\n\n{ "routeRules": {} }\n`
     const { texts, code } = build({ overview: { ...overview, warnings: [{ code: 'NUXT_STRIPE_B009', message }] } })
 
     expect(code).toContain('{ "routeRules": {} }')
