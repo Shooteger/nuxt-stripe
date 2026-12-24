@@ -1,210 +1,117 @@
-import type { Stripe, StripeConstructorOptions } from "@stripe/stripe-js";
-import { useNuxtApp } from "nuxt/app";
-import { getCurrentInstance, markRaw, onMounted, ref, shallowRef } from "vue";
-import type { Ref } from "vue";
-import { isSecret } from "../utils/secretKey";
-import { stableStringify } from "../utils/stable";
+import type { Stripe, StripeConstructorOptions } from '@stripe/stripe-js'
+import { useNuxtApp } from 'nuxt/app'
+import { computed, getCurrentInstance, onMounted, ref, toValue, watch } from 'vue'
+import { loadStripeEntry, mergeOptions, useStripeEntry } from '../client/store'
+import { formatStripeMessage } from '../errors'
+import type { StripeStatus, UseClientStripeOptions, UseClientStripeReturn } from '../types'
 
 interface ClientStripeConfig {
   publishableKey?: string
   options?: StripeConstructorOptions
   load?: 'mounted' | 'manual' | 'global'
+  advancedFraudSignals?: boolean
 }
 
-interface ClientStripeStore {
-  stripe: Ref<Stripe | null>
-  isLoading: Ref<boolean>
-  // Loads whose result is not stored yet, keyed by publishable key + options: concurrent calls
-  // share one promise
-  pending: Map<string, Promise<Stripe | null>>
-  // Instances loaded with another key or explicit options, so repeated calls get the same one
-  // back instead of a new Stripe instance (and a new controller iframe) per call
-  instances: Map<string, Stripe>
-  hydrated: boolean
-  // Changes of the refs that wait for the hydration
-  waiting: (() => void)[]
-}
+/**
+ * The Stripe.js instance for the configured key and options. Callers with the same key and options
+ * share one instance, `stripeAccount` and `locale` select another one.
+ *
+ * When `stripeAccount` changes, `stripe`, `status` and `error` belong to the new account at once.
+ */
+export function useClientStripe(options: UseClientStripeOptions = {}): UseClientStripeReturn {
+  const nuxtApp = useNuxtApp()
+  const getConfig = () => (nuxtApp.$config.public.stripe ?? {}) as ClientStripeConfig
 
-// Kept on the Nuxt app instance, not in useState: the Stripe.js instance is not serializable, and
-// everything in useState ends up in `nuxtApp.payload.state`, which Nuxt serializes (SSR payload,
-// `reloadNuxtApp({ persistState: true })`, the chunk-error reload).
-const STORE_KEY = "_stripeClient";
+  // The property counts, not its value: an account that is not known yet must not mean the platform
+  const hasAccount = 'stripeAccount' in options
 
-function useStore(nuxtApp: object): ClientStripeStore {
-  const host = nuxtApp as { [STORE_KEY]?: ClientStripeStore };
-  host[STORE_KEY] ??= {
-    stripe: shallowRef<Stripe | null>(null),
-    isLoading: ref(false),
-    pending: new Map(),
-    instances: new Map(),
-    hydrated: false,
-    waiting: [],
-  };
-  return host[STORE_KEY];
-}
-
-type StripeJs = typeof import("@stripe/stripe-js");
-let stripeJsImport: Promise<StripeJs> | undefined;
-
-function importStripeJs(): Promise<StripeJs> {
-  stripeJsImport ??= import("@stripe/stripe-js").catch((error) => {
-    // Allow a later call to retry (e.g. after a failed chunk request)
-    stripeJsImport = undefined;
-    throw error;
-  });
-  return stripeJsImport;
-}
-
-// Runs `publish` now, or after the hydration of a page that was rendered on the server. The server
-// renders without an instance and without a loading state, so the refs must not change before the
-// client has rendered the same.
-function afterHydration(nuxtApp: ReturnType<typeof useNuxtApp>, publish: () => void) {
-  const store = useStore(nuxtApp);
-  if (store.hydrated || !nuxtApp.isHydrating || !nuxtApp.payload.serverRendered) {
-    publish();
-    return;
+  function getEntry(key?: string, explicit?: StripeConstructorOptions) {
+    const config = getConfig()
+    return useStripeEntry(nuxtApp, key ?? config.publishableKey, mergeOptions(
+      config.options,
+      { locale: options.locale },
+      hasAccount ? { stripeAccount: toValue(options.stripeAccount) ?? undefined } : undefined,
+      explicit,
+    ))
   }
-  store.waiting.push(publish);
-  if (store.waiting.length === 1) nuxtApp.hooks.hookOnce("app:suspense:resolve", () => finishHydration(store));
-}
 
-function finishHydration(store: ClientStripeStore) {
-  store.hydrated = true;
-  for (const publish of store.waiting.splice(0)) publish();
-}
+  const current = computed(() => {
+    if (import.meta.server || (hasAccount && !toValue(options.stripeAccount))) return undefined
+    return getEntry()
+  })
 
-export function useClientStripe() {
-  const nuxtApp = useNuxtApp();
-  const store = useStore(nuxtApp);
-  const { stripe, isLoading, pending, instances } = store;
+  // The server always renders `idle`. Stripe.js can be further than that when this component
+  // hydrates (`load: 'global'`, lazy hydration), so its state is shown after the mount. A plugin or
+  // a store has no component: there it is shown when the whole page is hydrated.
+  const instance = getCurrentInstance()
+  const isHydrating = ref(!!(instance ? instance.vnode.el : nuxtApp.isHydrating && nuxtApp.payload.serverRendered))
+  const visible = computed(() => isHydrating.value ? undefined : current.value)
+
+  const status = computed<StripeStatus>(() => {
+    const entry = visible.value
+    if (entry?.stripe.value) return 'ready'
+    if (entry?.error.value) return 'error'
+    return entry?.isLoading.value ? 'loading' : 'idle'
+  })
+
+  const stripe = computed<Stripe | null>({
+    get: () => visible.value?.stripe.value ?? null,
+    set(value) {
+      if (current.value) {
+        current.value.stripe.value = value
+        current.value.error.value = null
+      }
+      else if (hasAccount) {
+        console.warn(formatStripeMessage('NUXT_STRIPE_C004'))
+      }
+    },
+  })
+
+  let isRequested = false
 
   /**
-   * Loads Stripe.js.
-   *
-   * Without arguments (or with the same publishable key and options as configured) this loads the
-   * shared instance from the module config: it is stored in `stripe` and reused by every caller.
-   * With another key or other options (e.g. `{ stripeAccount }` for Stripe Connect) a separate
-   * instance is created and returned, and the shared `stripe` ref and `isLoading` are left
-   * untouched. Calling it again with the same key and options returns that same instance.
-   * Explicit options replace the configured ones, they are not merged.
-   * Called while a page of the server hydrates (setup, plugins), it still returns the instance, but
-   * `stripe` and `isLoading` only change after the hydration.
+   * Without arguments this loads the instance behind `stripe`. With another key or other options,
+   * which are merged over the configured ones, it returns a separate instance and leaves `stripe`,
+   * `status` and `error` alone. Resolves `null` on the server and when Stripe.js cannot be loaded.
    */
-  async function _loadStripe(
-    key?: string,
-    options?: StripeConstructorOptions
-  ): Promise<Stripe | null> {
-    // `@click="loadStripe"` passes the click event as first argument: treat anything that is not
-    // a string as "no key given" instead of handing it to Stripe.js
-    if (typeof key !== "string") key = undefined;
-    if (options === null || typeof options !== "object") options = undefined;
+  async function loadStripe(key?: string, explicit?: StripeConstructorOptions): Promise<Stripe | null> {
+    if (import.meta.server) return null
 
-    // Stripe.js only exists in the browser (its loader resolves null during SSR). Returning early
-    // also keeps `isLoading` false on the server, so a call that is not awaited in setup cannot
-    // render a loading state into the HTML that the client then has to correct.
-    if (import.meta.server) return null;
+    // `@click="loadStripe"` passes the click event
+    if (typeof key !== 'string') key = undefined
+    if (explicit === null || typeof explicit !== 'object') explicit = undefined
 
-    const config = (nuxtApp.$config.public.stripe ?? {}) as ClientStripeConfig;
-    const _key = key ?? config.publishableKey;
-    const _options = options ?? config.options;
-
-    if (isSecret(_key)) {
-      console.error("[@shooteger/nuxt-stripe] A secret key (sk_... / rk_...) was passed as publishable key. Stripe.js is not loaded: use your publishable key (pk_...) in the browser and roll the secret key if it was exposed.");
-      return null;
-    }
-
-    // Shared = the same key and options as configured, however they were passed. Comparing the
-    // cache keys keeps this in step with the in-flight map: `loadStripe(undefined, {})` joins the
-    // shared load and fills the shared ref instead of creating a twin instance.
-    const cacheKey = stableStringify([_key, _options ?? null]);
-    const isShared = cacheKey === stableStringify([config.publishableKey, config.options ?? null]);
-
-    if (isShared) {
-      if (stripe.value) return stripe.value;
-    } else {
-      const cached = instances.get(cacheKey);
-      if (cached) return cached;
-    }
-
-    // After the lookup above: `stripe.value` may have been set by hand (e.g. with a key fetched
-    // from an API), then there is an instance to return although no key is configured
-    if (!_key) {
-      console.warn("[@shooteger/nuxt-stripe] No publishable key provided. Set NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY in your .env (the old name NUXT_PUBLIC_STRIPE_KEY is no longer read).");
-      return null;
-    }
-
-    const inFlight = pending.get(cacheKey);
-    if (inFlight) {
-      return inFlight;
-    }
-
-    // What the cache key says is what gets loaded: `_options` can be a reactive object that changes
-    // while Stripe.js loads, e.g. to another connected account
-    const loadOptions: StripeConstructorOptions | undefined = JSON.parse(cacheKey)[1] ?? undefined;
-
-    const load = (async () => {
-      // Safety net — @stripe/stripe-js is an optional peer dependency
-      let loadStripe: StripeJs["loadStripe"];
-      try {
-        loadStripe = (await importStripeJs()).loadStripe;
-      } catch (error) {
-        console.error("[@shooteger/nuxt-stripe] Could not import @stripe/stripe-js. Install it to use useClientStripe().", error);
-        return null;
-      }
-
-      try {
-        // markRaw: keeps the instance from being wrapped in a Vue proxy when it is put into
-        // reactive state (a proxy is a different object than the one returned here)
-        const instance = await loadStripe(_key, loadOptions);
-        return instance ? markRaw(instance) : null;
-      } catch (error) {
-        console.error("[@shooteger/nuxt-stripe] Failed to load Stripe client:", error);
-        return null;
-      }
-    })();
-
-    pending.set(cacheKey, load);
-
-    if (!isShared) {
-      const instance = await load;
-      if (instance) instances.set(cacheKey, instance);
-      pending.delete(cacheKey);
-      return instance;
-    }
-
-    // isLoading describes the shared instance only: loading a separate one (another key, a
-    // connected account) must not flip `v-if="isLoading"` branches that guard the shared one
-    afterHydration(nuxtApp, () => isLoading.value = pending.has(cacheKey));
-    const instance = await load;
-    afterHydration(nuxtApp, () => {
-      if (instance) stripe.value = instance;
-      isLoading.value = false;
-      pending.delete(cacheKey);
-    });
-    return instance;
+    const isOwn = key === undefined && !explicit
+    if (isOwn) isRequested = true
+    const entry = isOwn ? current.value : getEntry(key, explicit)
+    return entry ? loadStripeEntry(entry, getConfig().advancedFraudSignals) : null
   }
 
-  // Only register the auto-load when called from a component's setup; elsewhere (plugins,
-  // middleware, after an `await` in setup) onMounted would just emit a Vue warning and never run.
-  if (getCurrentInstance()) {
-    // Vue mounts the components of a hydrated page together, when all of them have rendered. Nuxt
-    // ends the hydration later, after the `page:finish` hooks: without this, `stripe.value` would
-    // still be null after `await loadStripe()` in the onMounted of a component.
-    onMounted(() => finishHydration(store));
+  // Elsewhere (plugins, middleware) onMounted would only warn and never run
+  if (instance) {
+    onMounted(() => {
+      isHydrating.value = false
+      if ((options.load ?? getConfig().load) !== 'manual') void loadStripe()
+    })
+  }
+  else if (isHydrating.value) {
+    nuxtApp.hooks.hookOnce('app:suspense:resolve', () => {
+      isHydrating.value = false
+    })
+  }
 
-    onMounted(async () => {
-      const config = (nuxtApp.$config.public.stripe ?? {}) as ClientStripeConfig;
-      if (config.load === "manual") return;
-
-      if (!stripe.value) {
-        await _loadStripe();
-      }
-    });
+  if (import.meta.client && hasAccount) {
+    watch(current, () => {
+      if (isRequested) void loadStripe()
+    })
   }
 
   return {
-    loadStripe: _loadStripe,
     stripe,
-    isLoading,
-  };
+    status,
+    error: computed(() => visible.value?.error.value ?? null),
+    isLoading: computed(() => status.value === 'loading'),
+    loadStripe,
+    retry: () => loadStripe(),
+  }
 }

@@ -53,7 +53,7 @@ describe('composable signatures', () => {
   it('useClientStripe exposes typed refs and loadStripe', () => {
     type Result = ReturnType<typeof useClientStripe>
     expectTypeOf<Result['stripe']>().toEqualTypeOf<Ref<ClientStripe | null>>()
-    expectTypeOf<Result['isLoading']>().toEqualTypeOf<Ref<boolean>>()
+    expectTypeOf<Result['isLoading']>().toEqualTypeOf<Readonly<Ref<boolean>>>()
     expectTypeOf<Result['loadStripe']>().toEqualTypeOf<(key?: string, options?: StripeConstructorOptions) => Promise<ClientStripe | null>>()
   })
 })
