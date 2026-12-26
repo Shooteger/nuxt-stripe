@@ -1,10 +1,17 @@
 // Secret keys (sk_), restricted keys (rk_) and webhook signing secrets (whsec_) must never reach
 // the browser. Trimmed first: a pasted env value with a leading space is still a working key.
 // `sk_SK` (locale) and `sk_vat` (tax ID type) are normal values.
-const SECRET = /^(?:sk|rk|whsec)_(?!(?:[A-Z]{2}|vat)$)/
+const PREFIX = /^(?:sk|rk|whsec)_(?!(?:[A-Z]{2}|vat)$)/
+
+// The full shape of such a key, anywhere in the value: `docker run --env-file` keeps quotes around
+// it, and pasted values start with `Bearer ` or the name of the variable.
+// Without a lookbehind, this also runs in browsers that cannot parse one (Safari before 16.4).
+const SHAPE = /(?:^|[^a-z0-9])(?:(?:sk|rk)_(?:org_)?(?:test|live)_|whsec_)[a-z0-9]/i
+
+const containsSecret = (value: unknown) => typeof value === 'string' && SHAPE.test(value)
 
 export function isSecret(value: unknown): boolean {
-  return typeof value === 'string' && SECRET.test(value.trim())
+  return containsSecret(value) || (typeof value === 'string' && PREFIX.test(value.trim()))
 }
 
 /**
@@ -17,6 +24,10 @@ export function findSecret(value: unknown, path = ''): string | undefined {
   if (value === null || typeof value !== 'object') return undefined
 
   for (const [name, child] of Object.entries(value)) {
+    // A property name is rendered like a value. Only the full shape counts here (`sk_SK` can be a
+    // name), and the name is not printed: it is the secret
+    if (containsSecret(name)) return path ? `${path}.<property name>` : '<property name>'
+
     const found = findSecret(child, path ? `${path}.${name}` : name)
     if (found !== undefined) return found
   }

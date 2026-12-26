@@ -157,5 +157,14 @@ describe("@shooteger/nuxt-stripe Module", async () => {
       expect(logs).toContain("NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY is a secret key");
       expect(logs).not.toContain("sk_test_swapped");
     });
+
+    // What a host makes of a pasted value: quotes that `docker run --env-file` keeps, the name of the variable
+    it.each(["'sk_test_swapped'", "NUXT_STRIPE_SECRET_KEY=sk_test_swapped", "Bearer sk_test_swapped", "pk_test_fine,sk_test_swapped"])("does not start with a secret key that has other text around it (%s)", async (value) => {
+      await expect(startServer({ env: { NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: value } })).rejects.toThrow();
+
+      const logs = getServerLogs().join("\n");
+      expect(logs).toContain("NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY is a secret key");
+      expect(logs).not.toContain("sk_test_swapped");
+    });
   });
 });

@@ -173,6 +173,10 @@ describe('module setup', () => {
       ['legacy key field', 'key', { stripe: { client: { key: 'sk_live_leak' } } }],
       ['another public field', 'secretKey', { runtimeConfig: { public: { stripe: { secretKey: 'sk_live_leak' } } } }],
       ['nested in the options', 'options.apiKey', { stripe: { client: { options: { apiKey: 'sk_live_leak' } } } }],
+      ['quotes around the key', 'publishableKey', { stripe: { client: { publishableKey: "'sk_live_leak'" } } }],
+      ['the name of the variable', 'publishableKey', { stripe: { client: { publishableKey: 'STRIPE_SECRET_KEY=sk_live_leak' } } }],
+      ['behind the publishable key', 'publishableKey', { runtimeConfig: { public: { stripe: { publishableKey: 'pk_live_fine sk_live_leak' } } } }],
+      ['as a property name', 'options.<property name>', { stripe: { client: { options: { sk_live_leak: true } } } }],
     ])('refuses to start when a secret key is in the public config (%s)', async (_label, path, overrides) => {
       const error = await load(overrides as unknown as NuxtConfig).then(() => undefined, (e: Error) => e)
 

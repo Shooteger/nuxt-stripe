@@ -407,7 +407,7 @@ describe('useClientStripe', () => {
       expect(await composable.loadStripe('pk_test_other')).toBeInstanceOf(FakeStripe)
     })
 
-    it.each(['sk_live_abc', 'sk_test_abc', 'rk_live_abc', ' sk_live_abc', 'whsec_abc'])('refuses to load Stripe.js with a secret key (%s)', async (secret) => {
+    it.each(['sk_live_abc', 'sk_test_abc', 'rk_live_abc', ' sk_live_abc', 'whsec_abc', "'sk_live_abc'", 'Bearer sk_live_abc', 'pk_live_abc,sk_live_abc'])('refuses to load Stripe.js with a secret key (%s)', async (secret) => {
       const error = vi.spyOn(console, 'error').mockImplementation(() => {})
       const composable = await mountHarness()
 
