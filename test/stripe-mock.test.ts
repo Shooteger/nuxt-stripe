@@ -18,7 +18,7 @@ describe('createStripeMock behind a built app', async () => {
       body: { id: 'pi_1', object: 'payment_intent', client_secret: `pi_1_secret_${params.amount}` },
     }))
 
-    expect(await $fetch('/api/create-payment-intent')).toEqual({ clientSecret: 'pi_1_secret_2500', error: null })
+    expect(await $fetch('/api/create-payment-intent', { method: 'POST' })).toEqual({ clientSecret: 'pi_1_secret_2500', error: null })
     expect(mock.calls).toMatchObject([
       { method: 'POST', path: '/v1/payment_intents', account: undefined, params: { currency: 'eur', automatic_payment_methods: { enabled: 'true' } } },
     ])

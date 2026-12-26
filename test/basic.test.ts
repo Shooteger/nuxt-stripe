@@ -96,15 +96,25 @@ describe("@shooteger/nuxt-stripe Module", async () => {
   });
 
   describe("Payment API", () => {
-    it("sends the configured secret key and handles a Stripe error gracefully", async () => {
+    it("does not create a payment for a GET request, which a cache could answer for every visitor", async () => {
+      const response = await fetch("/api/create-payment-intent");
+
+      // No route answers: Nuxt renders the app instead, which has no pages in this fixture
+      expect(response.headers.get("content-type")).toContain("text/html");
+      expect(await response.text()).not.toContain("clientSecret");
+      expect(stripeApi.requests).toEqual([]);
+    });
+
+    it("sends the configured secret key and keeps the Stripe error on the server", async () => {
       const error = { type: "invalid_request_error", message: "Invalid API Key provided (local mock)" };
       stripeApi.reply = () => ({ status: 401, body: { error } });
-      const response = await $fetch<{ clientSecret: string | null; error: unknown }>("/api/create-payment-intent");
+      const response = await $fetch<{ clientSecret: string | null; error: unknown }>("/api/create-payment-intent", { method: "POST" });
 
-      expect(response).toEqual({ clientSecret: null, error: expect.stringContaining(error.message) });
+      expect(response).toEqual({ clientSecret: null, error: "Could not create the payment" });
       expect(stripeApi.requests).toMatchObject([
         { method: "POST", url: "/v1/payment_intents", headers: { authorization: "Bearer sk_test123" } },
       ]);
+      await expect.poll(() => getServerLogs().join("\n")).toContain(error.message);
     });
   });
 

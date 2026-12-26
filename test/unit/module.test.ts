@@ -302,6 +302,7 @@ describe('module setup', () => {
       ['stripe.client.publishableKey', { stripe: { client: { publishableKey: 'whsec_leak' } } }],
       ['runtimeConfig.public.stripe.secretKey', { runtimeConfig: { public: { stripe: { secretKey: 'sk_live_leak' } } } }],
       ['stripe.client.options.apiKey', { stripe: { client: { options: { apiKey: 'sk_live_leak' } } } }],
+      ['stripe.client.options.<property name>', { stripe: { client: { options: { sk_live_leak: true } } } }],
       ['runtimeConfig.public.stripeSecretKey', { runtimeConfig: { public: { stripeSecretKey: 'sk_live_leak' } } }],
     ])('refuses to build when a secret key is in the public config (%s)', async (path, overrides) => {
       const error = await load(overrides as unknown as NuxtConfig).then(() => undefined, (e: Error) => e)

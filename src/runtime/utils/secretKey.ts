@@ -24,6 +24,10 @@ export function findSecret(value: unknown, path = '', test = isSecret): string |
   if (value === null || typeof value !== 'object') return undefined
 
   for (const [name, child] of Object.entries(value)) {
+    // A property name is rendered like a value. Only the full shape counts here (`sk_SK` can be a
+    // name), and the name is not printed: it is the secret
+    if (containsSecret(name)) return path ? `${path}.<property name>` : '<property name>'
+
     const found = findSecret(child, path ? `${path}.${name}` : name, test)
     if (found !== undefined) return found
   }

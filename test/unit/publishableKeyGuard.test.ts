@@ -54,6 +54,7 @@ describe.each(Object.entries(variants))('publishable key guard (%s)', (_variant,
     ['secretKey', { publishableKey: 'pk_live_fine', secretKey: 'sk_live_wrong_place' }],
     ['options.apiKey', { publishableKey: 'pk_live_fine', options: { apiKey: 'rk_live_nested' } }],
     ['accounts.1.key', { accounts: [{ key: 'pk_live_fine' }, { key: 'sk_live_in_list' }] }],
+    ['options.<property name>', { publishableKey: 'pk_live_fine', options: { sk_live_as_name: true } }],
   ])('stops the server when a secret key is in another public field (%s)', async (path, stripe) => {
     runtime.config = { public: { stripe } }
 
