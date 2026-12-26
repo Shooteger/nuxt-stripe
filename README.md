@@ -167,8 +167,7 @@ export default defineEventHandler(async (event) => {
       error: null,
     };
   } catch (e) {
-    // The Stripe error stays in the server log: its message can name the request, the account and
-    // a masked key. The browser gets a fixed text
+    // Keep the Stripe error on the server
     console.error("Could not create the PaymentIntent:", e instanceof Error ? e.message : e);
     return {
       clientSecret: null,
@@ -178,7 +177,7 @@ export default defineEventHandler(async (event) => {
 });
 ```
 
-Create payments in a `POST` route (`.post.ts`), not in a `GET` route. Every call creates a PaymentIntent with a client secret for one visitor. A route rule that caches `GET` requests (`"/**": { swr: 60 }`) or a CDN would hand the same client secret to every visitor.
+Create payments in a `POST` route, never in a `GET` route: `GET` responses can be cached.
 
 ### Client side
 
@@ -217,7 +216,7 @@ Things to know:
 - Calling `loadStripe` again with the same key and options returns the same instance, so you do not create a new Stripe instance on every mount.
 - Explicit options replace the configured `client.options`, they are not merged with them.
 - Use `@click="loadStripe()"` in templates. A bare `@click="loadStripe"` passes the click event as key: that is ignored at runtime, but it does not type-check.
-- A secret key (`sk_...` / `rk_...`) or webhook secret (`whsec_...`) is never passed to Stripe.js. `loadStripe` logs an error and returns `null`. The build fails if one is set anywhere in the public Stripe config (`stripe.client` / `runtimeConfig.public.stripe`), and the server refuses to start if one arrives through an env variable such as `NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`. This also holds for a key with other text around it (quotes kept by `docker run --env-file`, `Bearer `, the name of the variable). The config is checked again before every page is rendered: hosts that only know the environment during a request (Cloudflare Workers with a compatibility date before 2025-04-01) answer with a 500 instead of the page.
+- A secret key (`sk_...` / `rk_...`) or webhook secret (`whsec_...`) is never passed to Stripe.js. `loadStripe` logs an error and returns `null`. The build fails if one is set anywhere in the public Stripe config (`stripe.client` / `runtimeConfig.public.stripe`), and the server refuses to start if one arrives through an env variable such as `NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`.
 - If you load Stripe with a key from your API and assign it (`stripe.value = await loadStripe(key)`), `loadStripe()` without arguments returns that instance.
 - The automatic load is registered with `onMounted`, so it only happens when `useClientStripe()` is called synchronously in a component's `setup`. In plugins, middleware or after an `await`, call `loadStripe()` yourself.
 - During SSR `loadStripe()` returns `null` right away and `isLoading` stays `false`: Stripe.js only exists in the browser.
