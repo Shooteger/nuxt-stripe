@@ -7,7 +7,8 @@ watch(
     if (!stripe.value) return;
 
     const { clientSecret, error } = await $fetch<{ clientSecret: string | null; error: unknown }>(
-      "/api/create-payment-intent"
+      "/api/create-payment-intent",
+      { method: "POST" }
     );
 
     if (error || !clientSecret) {

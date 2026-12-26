@@ -16,10 +16,12 @@ export default defineEventHandler(async (event) => {
       error: null,
     }
   } catch (e) {
+    // The Stripe error stays in the server log: its message can name the request, the account and
+    // a masked key. The browser gets a fixed text
+    console.error('Could not create the PaymentIntent:', e instanceof Error ? e.message : e)
     return {
       clientSecret: null,
-      // Not the raw Stripe error: it carries request details the browser has no use for
-      error: e instanceof Error ? e.message : 'Could not create the payment',
+      error: 'Could not create the payment',
     }
   }
 })

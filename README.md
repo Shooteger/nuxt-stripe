@@ -148,7 +148,7 @@ Use `useServerStripe(event)` inside any server route or API handler. The Stripe 
 > Do not log the Stripe instance (`console.log(stripe)`): `stripe` before 23.3.0 prints your secret key with it.
 
 ```ts
-// server/api/payment-intent.get.ts
+// server/api/payment-intent.post.ts
 import { defineEventHandler } from "h3";
 import { useServerStripe } from "#stripe/server";
 
@@ -167,14 +167,18 @@ export default defineEventHandler(async (event) => {
       error: null,
     };
   } catch (e) {
-    // Do not return the raw Stripe error: it carries request details the browser has no use for
+    // The Stripe error stays in the server log: its message can name the request, the account and
+    // a masked key. The browser gets a fixed text
+    console.error("Could not create the PaymentIntent:", e instanceof Error ? e.message : e);
     return {
       clientSecret: null,
-      error: e instanceof Error ? e.message : "Could not create the payment",
+      error: "Could not create the payment",
     };
   }
 });
 ```
+
+Create payments in a `POST` route (`.post.ts`), not in a `GET` route. Every call creates a PaymentIntent with a client secret for one visitor. A route rule that caches `GET` requests (`"/**": { swr: 60 }`) or a CDN would hand the same client secret to every visitor.
 
 ### Client side
 
@@ -250,7 +254,7 @@ const { stripe } = useClientStripe();
 watch(stripe, async (instance) => {
   if (!instance) return;
 
-  const { clientSecret, error } = await $fetch("/api/payment-intent");
+  const { clientSecret, error } = await $fetch("/api/payment-intent", { method: "POST" });
   if (!clientSecret) {
     console.error(error);
     return;
