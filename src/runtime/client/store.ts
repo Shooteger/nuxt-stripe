@@ -3,7 +3,7 @@ import { markRaw, ref, shallowRef } from 'vue'
 import type { Ref, ShallowRef } from 'vue'
 import { describeCause, NuxtStripeError } from '../errors'
 import type { StripeErrorCode } from '../errors'
-import { isAccountId } from '../utils/keys'
+import { isAccountId, isPublishableKey } from '../utils/keys'
 import { isSecret } from '../utils/secretKey'
 import { stableStringify } from '../utils/stable'
 
@@ -84,8 +84,9 @@ async function load(entry: StripeEntry, advancedFraudSignals: boolean | undefine
   // Already reported when the entry was created
   if (hasInvalidAccount(entry.options)) return null
 
-  if (!entry.key || isSecret(entry.key)) {
-    entry.error.value = reportStripeError(entry.key ? 'NUXT_STRIPE_C003' : 'NUXT_STRIPE_C001')
+  if (!entry.key || !isPublishableKey(entry.key)) {
+    // A secret key has its own text: it has to be rolled
+    entry.error.value = reportStripeError(!entry.key ? 'NUXT_STRIPE_C001' : isSecret(entry.key) ? 'NUXT_STRIPE_C003' : 'NUXT_STRIPE_C010')
     return null
   }
 

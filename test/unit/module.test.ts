@@ -331,6 +331,26 @@ describe('module setup', () => {
     })
 
     it.each([
+      ['a space in front', { stripe: { client: { publishableKey: ' pk_live_FINE' } } }],
+      ['quotes around it', { stripe: { client: { publishableKey: '"pk_live_FINE"' } } }],
+      ['only the prefix', { stripe: { client: { publishableKey: 'pk_' } } }],
+      ['a secret of another kind', { stripe: { client: { publishableKey: 'postgres://shop:PASSWORD@db.example/shop' } } }],
+      ['a number', { stripe: { client: { publishableKey: 123 } } }],
+      ['runtimeConfig', { runtimeConfig: { public: { stripe: { publishableKey: 'Bearer PASSWORD' } } } }],
+    ])('refuses anything else than a publishable key as publishableKey (%s)', async (_label, overrides) => {
+      const error = await load(overrides as unknown as NuxtConfig, bareDir).then(() => undefined, (e: Error) => e)
+
+      expect(error).toMatchObject({ code: 'NUXT_STRIPE_B011' })
+      expect(error?.message).not.toMatch(/FINE|PASSWORD/)
+    })
+
+    it.each(['', 'pk_test_fine', 'pk_live_fine'])('builds with the publishable key %j', async (publishableKey) => {
+      const { options } = await load({ stripe: { client: { publishableKey } } } as NuxtConfig, bareDir)
+
+      expect(options.runtimeConfig.public.stripe).toMatchObject({ publishableKey })
+    })
+
+    it.each([
       ['sk_test_AAAA', 'pk_live_BBBB', true],
       ['sk_org_live_AAAA', 'pk_test_BBBB', true],
       ['rk_live_AAAA', 'pk_live_BBBB', false],

@@ -1,5 +1,5 @@
 import { formatStripeMessage, NuxtStripeError } from '../errors'
-import { isWrongSecretKey, modeMismatch } from '../utils/keys'
+import { isPublishableKey, isWrongSecretKey, modeMismatch } from '../utils/keys'
 import { findPublicSecret } from '../utils/secretKey'
 
 // Must not import `stripe`: this runs on every server start, also for apps and cold starts that
@@ -16,17 +16,24 @@ export function env(name: string): string | undefined {
 }
 
 /**
- * Throws when there is a secret in the public runtime config.
+ * Throws when there is a secret in the public runtime config, or anything else than a publishable
+ * key in its place.
  *
  * The module refuses to build with one, but NUXT_PUBLIC_* variables are only applied by the running
  * server. The public runtime config is rendered into every HTML response, so throw instead of
  * serving a secret key (e.g. when the two env variables were swapped on the host).
  */
 export function assertNoPublicSecret(config: unknown): void {
-  const path = findPublicSecret((config as RuntimeConfigLike | undefined)?.public)
-  if (path === undefined) return
-  const source = path === 'stripe.publishableKey' ? 'NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY' : `runtimeConfig.public.${path}`
-  throw new NuxtStripeError('NUXT_STRIPE_E006', { found: source })
+  const publicConfig = (config as RuntimeConfigLike | undefined)?.public
+  const path = findPublicSecret(publicConfig)
+  if (path !== undefined) {
+    const source = path === 'stripe.publishableKey' ? 'NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY' : `runtimeConfig.public.${path}`
+    throw new NuxtStripeError('NUXT_STRIPE_E006', { found: source })
+  }
+
+  // A secret of a kind that the check above does not know would be rendered into every page
+  const publishableKey = publicConfig?.stripe?.publishableKey
+  if (publishableKey && !isPublishableKey(publishableKey)) throw new NuxtStripeError('NUXT_STRIPE_E026')
 }
 
 // The guard is registered twice (see src/module.ts), but its warnings are only needed once. Not a

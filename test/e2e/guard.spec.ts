@@ -40,3 +40,30 @@ test.describe('a secret key as publishable key', () => {
     })
   }
 })
+
+// A secret that is no Stripe key: the module cannot know it, so only a publishable key gets through
+const OTHER = 'postgres://shop:fakePassword@db.example/shop'
+
+test.describe('something else than a publishable key as publishable key', () => {
+  test('in the config stops the build', async () => {
+    const { code, log } = await buildApp('build', 'allow-config', 'hybrid', { E2E_PUBLISHABLE_KEY: OTHER })
+
+    expect(code).toBeGreaterThan(0)
+    expect(log).toContain('NUXT_STRIPE_B011')
+    expect(log).not.toContain('fakePassword')
+    expect(await readFiles(outputDir('allow-config'))).toEqual([])
+  })
+
+  for (const mode of ['hybrid', 'spa'] as const) {
+    test(`in the environment stops the server (${mode})`, async () => {
+      const result = await startBuild(mode, { NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: OTHER }).then(
+        app => app.stop().then(() => 'The server started'),
+        (error: Error) => error.message,
+      )
+
+      expect(result).toMatch(/^The server stopped with exit code [1-9]/)
+      expect(result).toContain('NUXT_STRIPE_E026')
+      expect(result).not.toContain('fakePassword')
+    })
+  }
+})

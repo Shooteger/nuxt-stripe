@@ -181,6 +181,7 @@ While `nuxt dev` runs, the MCP endpoint of the Nuxt DevTools has the tools `nuxt
 | `NUXT_STRIPE_B008` | An entry of `stripe.server.webhookSecrets` is not valid | Use the signing secret (whsec_) of the endpoint as value, and a name of letters and digits that starts with a lowercase letter |
 | `NUXT_STRIPE_B009` | A webhook route is blocked by nuxt-security or nuxt-csurf | Copy the snippet to your nuxt.config, or set `stripe.security: 'auto'` |
 | `NUXT_STRIPE_B010` | An installed Stripe package has a version that this module does not support | Install a supported major version |
+| `NUXT_STRIPE_B011` | `stripe.client.publishableKey` is not a publishable key (pk_), and it is sent to every visitor | Use your publishable key (pk_) without anything around it, or leave it out and set NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY |
 | `NUXT_STRIPE_E001` | No secret key is configured | Set NUXT_STRIPE_SECRET_KEY |
 | `NUXT_STRIPE_E002` | The configured secret key is a publishable key (pk_) or a webhook secret (whsec_), or has quotes or other text around it | Set NUXT_STRIPE_SECRET_KEY to your secret key (sk_) or a restricted key (rk_), without anything around it |
 | `NUXT_STRIPE_E003` | `useServerStripe` was called without the event of the current request | Pass the `event` of your event handler, or use `createServerStripe()` outside of a request |
@@ -205,6 +206,7 @@ While `nuxt dev` runs, the MCP endpoint of the Nuxt DevTools has the tools `nuxt
 | `NUXT_STRIPE_E023` | Stripe refused to create the account session | See the cause below |
 | `NUXT_STRIPE_E024` | `authorize` or `components` threw something that is not an HTTP error | See the cause below. Use `createError` for 401 and 403 |
 | `NUXT_STRIPE_E025` | A Stripe client was created while the files of the server were still loading | Call `createServerStripe()` inside of a function, not at the top level of a file |
+| `NUXT_STRIPE_E026` | The publishable key of the public runtime config is not a publishable key (pk_). It is sent to every visitor, so the server refuses to run | Set NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY to your publishable key (pk_), without quotes or other text around it |
 | `NUXT_STRIPE_C001` | No publishable key is configured | Set NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY |
 | `NUXT_STRIPE_C002` | Stripe.js could not be loaded (offline, ad blocker or Content Security Policy) | Offer `retry()`, and allow https://js.stripe.com in the Content Security Policy |
 | `NUXT_STRIPE_C003` | A secret key was passed as publishable key | Use the publishable key (pk_) in the browser and roll the secret key |
@@ -214,3 +216,4 @@ While `nuxt dev` runs, the MCP endpoint of the Nuxt DevTools has the tools `nuxt
 | `NUXT_STRIPE_C007` | `confirm()` was called before `status` was `ready`, or the form was replaced before the payment started | Disable the button until then, and do not change the client secret or the account in `beforeConfirm` |
 | `NUXT_STRIPE_C008` | The Payment Element could not be loaded | See the cause. Often the client secret belongs to another account, or the payment is already completed |
 | `NUXT_STRIPE_C009` | `confirm()` was called without a valid `returnUrl`, for example as `@click="confirm"` | Use `confirm({ returnUrl: '/checkout/done' })` |
+| `NUXT_STRIPE_C010` | The publishable key is not a publishable key (pk_), Stripe.js is not loaded | Use the publishable key (pk_) of your Stripe account, without anything around it |

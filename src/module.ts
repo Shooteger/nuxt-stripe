@@ -22,7 +22,7 @@ import type { StripeConstructorOptions } from "@stripe/stripe-js";
 import { peerDependencies, version } from "../package.json";
 import { NuxtStripeError, stripeMessage } from "./runtime/errors.ts";
 import type { StripeErrorCode, StripeWarning } from "./runtime/errors.ts";
-import { isWebhookSecret, isWrongSecretKey, modeMismatch } from "./runtime/utils/keys.ts";
+import { isPublishableKey, isWebhookSecret, isWrongSecretKey, modeMismatch } from "./runtime/utils/keys.ts";
 import { findPublicSecret, findSecret, redactSecrets } from "./runtime/utils/secretKey.ts";
 import { setupDevtools } from "./devtools/index.ts";
 import { setupSecurity } from "./security.ts";
@@ -170,6 +170,12 @@ const module: NuxtModule<ModuleOptions> = defineNuxtModule<ModuleOptions>({
       options.client
     ) as ClientConfig;
     publicConfig.stripe = clientConfig;
+
+    // This place is sent to every visitor. Only a publishable key may be in it: the check above
+    // knows the secrets of Stripe, not a secret of another kind or a key with a typo in front
+    if (clientConfig.publishableKey && !isPublishableKey(clientConfig.publishableKey)) {
+      throw new NuxtStripeError("NUXT_STRIPE_B011");
+    }
 
     const { manualClientLoad } = clientConfig;
     delete clientConfig.manualClientLoad;

@@ -335,6 +335,9 @@ describe('useClientStripe', () => {
       ['', 'NUXT_STRIPE_C001'],
       ['sk_live_abc', 'NUXT_STRIPE_C003'],
       [' rk_live_abc', 'NUXT_STRIPE_C003'],
+      [' pk_live_abc', 'NUXT_STRIPE_C010'],
+      ['"pk_live_abc"', 'NUXT_STRIPE_C010'],
+      ['token-live_abc', 'NUXT_STRIPE_C010'],
     ])('does not load with the configured key %j (%s)', async (publishableKey, code) => {
       changeConfig({ publishableKey })
       const { status, error, loadStripe } = await mountCaller()
@@ -345,6 +348,13 @@ describe('useClientStripe', () => {
       expect(error.value?.code).toBe(code)
       expect(loader.loadStripe).not.toHaveBeenCalled()
       expect(logged.mock.calls.join()).not.toContain('live_abc')
+    })
+
+    it.each(['pk_', 'not-a-key', 'sk_live_abc'])('does not load with the key %j from elsewhere', async (key) => {
+      const { loadStripe } = await mountCaller({ load: 'manual' })
+
+      expect(await loadStripe(key)).toBeNull()
+      expect(loader.loadStripe).not.toHaveBeenCalled()
     })
 
     it('does not fall back to the configured key for an empty one', async () => {

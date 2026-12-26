@@ -33,6 +33,8 @@ Leave out `@stripe/stripe-js` if you only use the server part. The names of the 
 
 4. **Keys in the wrong place stop the build or the server.** A publishable key (`pk_...`) or a webhook secret (`whsec_...`) as `secretKey` stops the build: Stripe rejected every request made with it before. A secret key anywhere in `runtimeConfig.public` stops the build or the server, not only one in `runtimeConfig.public.stripe`. If this happens to you, the key was sent to every visitor: roll it.
 
+5. **`publishableKey` must be a publishable key** (`pk_...`), without quotes or spaces. Anything else stops the build or the server.
+
 **The rest, if you use it:**
 
 | Before | Now |

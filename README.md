@@ -117,7 +117,7 @@ The [playground](./playground) is a small shop with a seller, and it needs no St
 
 - **Prices come from the server.** Never take an amount from the browser.
 - **Fulfil orders in the webhook**, not on the page the buyer comes back to.
-- **Keep the secret key on the server.** The build fails when it is anywhere in the public config, and the server refuses to run when it is in `NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`.
+- **Keep the secret key on the server.** The build fails when it is anywhere in the public config, and the server refuses to run when `NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` is not a publishable key.
 
 ## Requirements
 

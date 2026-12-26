@@ -46,6 +46,10 @@ const SETUP_AND_SERVER = {
     cause: 'An installed Stripe package has a version that this module does not support',
     fix: 'Install a supported major version',
   },
+  NUXT_STRIPE_B011: {
+    cause: '`stripe.client.publishableKey` is not a publishable key (pk_), and it is sent to every visitor',
+    fix: 'Use your publishable key (pk_) without anything around it, or leave it out and set NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY',
+  },
 
   NUXT_STRIPE_E001: {
     cause: 'No secret key is configured',
@@ -143,6 +147,10 @@ const SETUP_AND_SERVER = {
     cause: 'A Stripe client was created while the files of the server were still loading',
     fix: 'Call `createServerStripe()` inside of a function, not at the top level of a file',
   },
+  NUXT_STRIPE_E026: {
+    cause: 'The publishable key of the public runtime config is not a publishable key (pk_). It is sent to every visitor, so the server refuses to run',
+    fix: 'Set NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY to your publishable key (pk_), without quotes or other text around it',
+  },
 } satisfies Texts<'B' | 'E'>
 
 /** `C`: browser */
@@ -182,6 +190,10 @@ const BROWSER = {
   NUXT_STRIPE_C009: {
     cause: '`confirm()` was called without a valid `returnUrl`, for example as `@click="confirm"`',
     fix: 'Use `confirm({ returnUrl: \'/checkout/done\' })`',
+  },
+  NUXT_STRIPE_C010: {
+    cause: 'The publishable key is not a publishable key (pk_), Stripe.js is not loaded',
+    fix: 'Use the publishable key (pk_) of your Stripe account, without anything around it',
   },
 } satisfies Texts<'C'>
 

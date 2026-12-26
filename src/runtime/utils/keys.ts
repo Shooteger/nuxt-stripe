@@ -24,6 +24,14 @@ export function isWebhookSecret(value: unknown): value is string {
   return typeof value === 'string' && /^whsec_[\w+/=-]+$/.test(value.trim()) && !PLACEHOLDER.test(value.trim())
 }
 
+/**
+ * The only thing that may stand in the place of the publishable key, which is sent to every
+ * visitor: `pk_` and the characters of a key. Not trimmed: the value is rendered as it is
+ */
+export function isPublishableKey(value: unknown): value is string {
+  return typeof value === 'string' && /^pk_\w+$/.test(value)
+}
+
 export function isAccountId(value: unknown): value is string {
   return typeof value === 'string' && /^acct_\w+$/.test(value)
 }

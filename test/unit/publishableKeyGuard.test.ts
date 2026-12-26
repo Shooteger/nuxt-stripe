@@ -71,6 +71,20 @@ describe.each(Object.entries(variants))('publishable key guard (%s)', (_variant,
     await expect(startServer()).rejects.toThrowError(`(found: runtimeConfig.public.${path})`)
   })
 
+  it.each([' pk_live_PADDED', 'pk_live_PADDED\n', '"pk_live_QUOTED"', 'pk_', 'postgres://shop:PASSWORD@db.example/shop', 123, true, ['pk_live_LIST']])('stops the server when the publishable key is anything else than a publishable key (%j)', async (key) => {
+    runtime.config = { public: { stripe: { publishableKey: key } } }
+    const failure = await startServer().then(() => undefined, (e: Error) => e)
+
+    expect(failure?.message).toContain('NUXT_STRIPE_E026')
+    expect(failure?.message).not.toMatch(/PADDED|QUOTED|PASSWORD|LIST/)
+  })
+
+  it.each(['', undefined, null])('starts without a publishable key (%j)', async (key) => {
+    runtime.config = { public: { stripe: { publishableKey: key } } }
+
+    await expect(startServer()).resolves.toBeUndefined()
+  })
+
   // The Stripe SDK would be loaded on every cold start, also for pages that never use it
   it('does not import the Stripe SDK', async () => {
     await startServer()

@@ -59,6 +59,7 @@ The module looks at the kind of a key and never prints it.
 | Mistake | While building | On the running server |
 | --- | --- | --- |
 | A secret key or signing secret is anywhere in `runtimeConfig.public` or `stripe.client` | The build stops | The server does not start |
+| The publishable key is anything else than a publishable key (`pk_…`) | The build stops | The server does not start |
 | A publishable key or signing secret is used as secret key | The build stops | An error in the log, and `useServerStripe()` throws |
 | A test key next to a live key | A warning | A warning in the log |
 
