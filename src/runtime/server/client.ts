@@ -77,25 +77,38 @@ function createClient(adapter: ServerAdapter, { secretKey, options }: PrivateStr
   }
   if (isWrongSecretKey(secretKey)) throw new NuxtStripeError('NUXT_STRIPE_E002')
 
-  const httpClient = guardedHttpClient(account, (request) => {
+  const scope: ClientScope = { account, host: options?.host, authorization: `Bearer ${secretKey}` }
+  const httpClient = guardedHttpClient(scope, (request) => {
     void adapter.callHook('stripe:request', request)
     devtoolsSink()?.({ v: 1, kind: 'request', at: Date.now(), ...request })
   })
   return new Stripe(secretKey, { ...options, ...(account && { stripeAccount: account }), httpClient })
 }
 
+/** What the requests of one client may do */
+interface ClientScope {
+  /** The only account of this client, `undefined` for the platform client */
+  account: string | undefined
+  /** `stripe.server.options.host` */
+  host: string | undefined
+  /** The header of the configured secret key */
+  authorization: string
+}
+
 /**
  * The last point before the network, which request options, headers and every method of the SDK pass.
- * `locked` is the only account this client may use, `undefined` for the platform client.
+ * `host` and `apiKey` of a single request are refused for every client, `stripeAccount` and
+ * `stripeContext` for the client of an account. The platform client needs them: the SDK loads the
+ * data of a thin event with the context of that event.
  */
-function guardedHttpClient(locked: string | undefined, report: (request: StripeRequestHook) => void): HttpClient {
+function guardedHttpClient(scope: ClientScope, report: (request: StripeRequestHook) => void): HttpClient {
   const inner = defaultHttpClient()
   return {
     getClientName: () => inner.getClientName(),
     async makeRequest(...args) {
-      const [, , path, method, headers, body] = args
+      const [host, , path, method, headers, body] = args
       const start = Date.now()
-      const code = findViolation(locked, path, headers, body)
+      const code = findViolation(scope, host, path, headers, body)
 
       let response: HttpResponse | undefined
       try {
@@ -151,13 +164,27 @@ function staysOnHost(path: string): boolean {
   return path.startsWith('/') && URL.canParse(path, base) && new URL(path, base).origin === base
 }
 
-function findViolation(locked: string | undefined, path: string, headers: object, body: unknown): StripeErrorCode | undefined {
-  if (!staysOnHost(path)) return 'NUXT_STRIPE_E019'
+// The hosts that the SDK chooses itself: api.stripe.com, files.stripe.com for uploads,
+// connect.stripe.com for OAuth. Only the characters of a host name: the fetch client builds a URL
+// from it, and `evil.example/.stripe.com` would be another host
+const STRIPE_HOST = /^(?:[a-z0-9-]+\.)+stripe\.com$/i
+
+function isKnownHost(host: unknown, configured: string | undefined): boolean {
+  return typeof host === 'string' && (host === configured || STRIPE_HOST.test(host))
+}
+
+function findViolation(scope: ClientScope, host: unknown, path: string, headers: object, body: unknown): StripeErrorCode | undefined {
+  if (!isKnownHost(host, scope.host) || !staysOnHost(path)) return 'NUXT_STRIPE_E019'
   if (ACCOUNT_PARAM.test(path) || hasAccountParam(body)) return 'NUXT_STRIPE_E005'
-  if (!locked) return undefined
+
+  // `apiKey` of a single request, or an Authorization header: the key of another Stripe account
+  const keys = headerValues(headers, 'authorization')
+  if (keys.length !== 1 || keys[0] !== scope.authorization) return 'NUXT_STRIPE_E005'
+
+  if (!scope.account) return undefined
 
   const accounts = headerValues(headers, 'stripe-account')
-  const isLocked = accounts.length === 1 && accounts[0] === locked && !headerValues(headers, 'stripe-context').length
+  const isLocked = accounts.length === 1 && accounts[0] === scope.account && !headerValues(headers, 'stripe-context').length
   return isLocked ? undefined : 'NUXT_STRIPE_E005'
 }
 

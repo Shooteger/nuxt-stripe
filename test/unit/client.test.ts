@@ -11,7 +11,22 @@ vi.mock('nitropack/runtime', async () => (await import('../utils/serverRuntime')
 const api = await startStripeServer()
 afterAll(() => api.close())
 
-const isVersion20 = Stripe.PACKAGE_VERSION.startsWith('20.')
+// Up to stripe 21, an object that only has names of request options is read as options, also in the
+// place of the parameters. Later versions send it as parameters. Asked from the SDK itself, without
+// a request: the version in the package is not reliable (22.0.0 says 21.0.1)
+const readsOptions = await (async () => {
+  let isOption = false
+  const answer = { getStatusCode: () => 200, getHeaders: () => ({}), getRawResponse: () => ({}), toStream: () => null, toJSON: async () => ({ object: 'list', data: [] }) }
+  const httpClient = {
+    getClientName: () => 'probe',
+    makeRequest: async (...args: unknown[]) => {
+      isOption = 'Stripe-Account' in (args[4] as object)
+      return answer
+    },
+  }
+  await new Stripe('sk_test_probe', { httpClient: httpClient as never, maxNetworkRetries: 0 }).customers.list({ stripeAccount: 'acct_probe' } as never)
+  return isOption
+})()
 const newEvent = () => ({ context: {} })
 const setConfig = (stripe: Record<string, unknown>) => {
   runtime.config = { stripe: { options: api.options, ...stripe } }
@@ -245,7 +260,7 @@ describe.each(['node', 'fetch'])('requests with the %s client', (type) => {
   })
 
   describe('of the platform client', () => {
-    // Up to stripe 20 this is a request option, later versions send it as a parameter
+    // Up to stripe 21 this is a request option, later versions send it as a parameter
     it('never run on the platform when an account is in the place of the parameters', async () => {
       const stripe = create()
       for (const call of [
@@ -255,11 +270,11 @@ describe.each(['node', 'fetch'])('requests with the %s client', (type) => {
       ]) {
         await call().catch(error => expect(error).toMatchObject(blocked))
       }
-      expect(accountsOfRequests()).toEqual(isVersion20 ? ['acct_2', 'acct_2'] : [])
+      expect(accountsOfRequests()).toEqual(readsOptions ? ['acct_2', 'acct_2'] : [])
     })
 
-    // Version 20 removes it from the parameters of a raw request without a trace
-    it.skipIf(isVersion20)('are blocked with an account in a JSON body', async () => {
+    // Up to version 21 it is removed from the parameters of a raw request without a trace
+    it.skipIf(readsOptions)('are blocked with an account in a JSON body', async () => {
       await expect(create().rawRequest('POST', '/v2/core/accounts', { stripeAccount: 'acct_2' })).rejects.toMatchObject(blocked)
       expect(api.requests).toEqual([])
     })
@@ -291,7 +306,84 @@ describe.each(['node', 'fetch'])('requests with the %s client', (type) => {
   })
 
   it('may be sent to an IPv6 address', async () => {
+    setConfig({ secretKey, options: { ...api.options, host: '::1' } })
     // Nobody listens there. A blocked request has an answer
-    await expect(create().getApiField('httpClient').makeRequest('::1', '1', '/v1/balance', 'GET', {}, '', 'http', 1000)).rejects.toThrowError()
+    const headers = { Authorization: `Bearer ${secretKey}` }
+    await expect(create().getApiField('httpClient').makeRequest('::1', '1', '/v1/balance', 'GET', headers, '', 'http', 1000)).rejects.toThrowError()
+  })
+
+  // Up to stripe 21, these names are also read in the place of the parameters.
+  // Later versions have no `host` for a single request
+  describe.each([undefined, 'acct_1'])('with input of a visitor as request options (client of %s)', (account) => {
+    const sentElsewhere = () => api.requests.filter(({ headers }) =>
+      headers.host !== `127.0.0.1:${api.options.port}` || headers.authorization !== `Bearer ${secretKey}`)
+
+    async function attempt(calls: (() => PromiseLike<unknown>)[], code: string) {
+      const errors: unknown[] = []
+      for (const call of calls) await Promise.resolve().then(call).catch(error => errors.push(error))
+      for (const error of errors) expect(error).toMatchObject({ code })
+      expect(sentElsewhere()).toEqual([])
+      return errors.length
+    }
+
+    // These names are this machine too: without the check, the request arrives here with the secret key
+    it.each(['localhost', '127.1', 'api.stripe.com.localhost', 'localhost/.stripe.com', 'localhost#.stripe.com'])('never send the secret key to the host %j', async (host) => {
+      const stripe = create(account)
+      const blockedCalls = await attempt([
+        () => stripe.customers.create({ name: 'A' }, { host } as never),
+        () => stripe.customers.list({}, { host } as never),
+        () => stripe.customers.list({ host } as never),
+        () => stripe.customers.retrieve('cus_1', { host } as never),
+        () => stripe.customers.create({ host } as never),
+      ], 'NUXT_STRIPE_E019')
+
+      if (readsOptions) {
+        expect(blockedCalls).toBe(5)
+        expect(api.requests).toEqual([])
+      }
+    })
+
+    it('never use another secret key', async () => {
+      const stripe = create(account)
+      const apiKey = 'sk_test_of_a_visitor'
+      await expect(stripe.customers.create({ name: 'A' }, { apiKey })).rejects.toMatchObject(blocked)
+      await expect(stripe.rawRequest('GET', '/v1/customers', {}, { apiKey })).rejects.toMatchObject(blocked)
+      expect(api.requests).toEqual([])
+
+      const blockedCalls = await attempt([
+        () => stripe.customers.list({ apiKey } as never),
+        () => stripe.customers.retrieve('cus_1', { apiKey } as never),
+        () => stripe.rawRequest('GET', '/v1/customers', {}, { additionalHeaders: { Authorization: `Bearer ${apiKey}` } }),
+        () => stripe.rawRequest('GET', '/v1/customers', {}, { additionalHeaders: { authorization: `Bearer ${apiKey}` } }),
+      ], blocked.code)
+      if (readsOptions) expect(blockedCalls).toBeGreaterThanOrEqual(2)
+    })
+  })
+
+  // Without a configured host the SDK chooses it. Both clients are replaced: nothing is sent
+  it('may be sent to the hosts of Stripe only', async () => {
+    const hosts: string[] = []
+    const answer = { getStatusCode: () => 200, getHeaders: () => ({}), getRawResponse: () => ({}), toStream: () => null, toJSON: async () => ({ id: 'obj_1' }) }
+    const inner = { getClientName: () => 'stub', makeRequest: async (host: string) => (hosts.push(host), answer) }
+    vi.spyOn(Stripe, 'createNodeHttpClient').mockImplementation(() => inner as never)
+    vi.spyOn(Stripe, 'createFetchHttpClient').mockImplementation(() => inner as never)
+    setConfig({ secretKey, options: { maxNetworkRetries: 0 } })
+
+    const stripe = createServerStripe()
+    const client = stripe.getApiField('httpClient')
+    expect(client.getClientName()).toBe('stub')
+    const send = (host: string) => client.makeRequest(host, '443', '/v1/balance', 'GET', { Authorization: `Bearer ${secretKey}` }, '', 'https', 1000)
+
+    await stripe.balance.retrieve()
+    await stripe.oauth.token({ grant_type: 'authorization_code', code: 'ac_1' })
+    expect((await send('files.stripe.com')).getStatusCode()).toBe(200)
+    expect(hosts).toEqual(['api.stripe.com', 'connect.stripe.com', 'files.stripe.com'])
+
+    for (const host of ['stripe.com', 'stripe.com.example', 'examplestripe.com', 'api.stripe.com.example', 'example.com/.stripe.com', 'example.com#.stripe.com', 'api.stripe.com:443@example.com', '127.0.0.1', '']) {
+      const response = await send(host)
+      expect(response.getStatusCode()).toBe(400)
+      expect(await response.toJSON()).toMatchObject({ error: { code: 'NUXT_STRIPE_E019' } })
+    }
+    expect(hosts).toHaveLength(3)
   })
 })

@@ -62,6 +62,7 @@ Two more headers can be in the way. The module never changes them:
 ## Rules for your own code
 
 - Take amounts, prices and account ids from your server, never from the request.
+- Pick the parameters of a Stripe call by name, and never pass the query or the body as a whole.
 - Create payments with `POST`.
 - Compare the account, the amount and the currency in the webhook before you fulfil an order. [Why?](./webhooks.md#check-before-you-fulfil)
 - Send `classifyStripeError(error).message` to the browser, not `error.message`. A Stripe error can contain the client secret and the e-mail address of the buyer.

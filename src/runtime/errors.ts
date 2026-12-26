@@ -68,7 +68,7 @@ const SETUP_AND_SERVER = {
     fix: 'Load the account id first. Leave the second argument out to use the platform account',
   },
   NUXT_STRIPE_E005: {
-    cause: 'A request tried to use another account than the one of its client, nothing was sent',
+    cause: 'A request tried to use another account or another secret key than the one of its client, nothing was sent',
     fix: 'Create a client for that account with `useServerStripe(event, { stripeAccount })`',
   },
   NUXT_STRIPE_E006: {
@@ -120,8 +120,8 @@ const SETUP_AND_SERVER = {
     fix: 'Point only Stripe to this route',
   },
   NUXT_STRIPE_E019: {
-    cause: 'The path of a request pointed to another host, nothing was sent',
-    fix: 'Do not build request paths from input',
+    cause: 'A request pointed to another host than the configured one, nothing was sent',
+    fix: 'Do not build requests from input. Another host belongs in `stripe.server.options.host`',
   },
   NUXT_STRIPE_E020: {
     cause: '`returnUrl` or `refreshUrl` is not an absolute https URL, or contains a user name',

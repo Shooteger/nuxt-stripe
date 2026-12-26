@@ -35,6 +35,8 @@ Leave out `@stripe/stripe-js` if you only use the server part. The names of the 
 
 5. **`publishableKey` must be a publishable key** (`pk_...`), without quotes or spaces. Anything else stops the build or the server.
 
+6. **`host` and `apiKey` in the options of a single request are refused.** Set another host in `stripe.server.options.host`.
+
 **The rest, if you use it:**
 
 | Before | Now |

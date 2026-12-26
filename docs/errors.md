@@ -59,7 +59,7 @@ For all kinds except `customer`, `message` is a general sentence in English. No 
 | `NUXT_STRIPE_E002` | The configured secret key is a publishable key (pk_) or a webhook secret (whsec_), or has quotes or other text around it | Set NUXT_STRIPE_SECRET_KEY to your secret key (sk_) or a restricted key (rk_), without anything around it |
 | `NUXT_STRIPE_E003` | `useServerStripe` was called without the event of the current request | Pass the `event` of your event handler, or use `createServerStripe()` outside of a request |
 | `NUXT_STRIPE_E004` | `stripeAccount` was passed, but it is empty or not an account id (acct_) | Load the account id first. Leave the second argument out to use the platform account |
-| `NUXT_STRIPE_E005` | A request tried to use another account than the one of its client, nothing was sent | Create a client for that account with `useServerStripe(event, { stripeAccount })` |
+| `NUXT_STRIPE_E005` | A request tried to use another account or another secret key than the one of its client, nothing was sent | Create a client for that account with `useServerStripe(event, { stripeAccount })` |
 | `NUXT_STRIPE_E006` | A secret (sk_, rk_ or whsec_) is in the public runtime config, so the server refuses to run | Put your publishable key (pk_) in NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY and the secret key in NUXT_STRIPE_SECRET_KEY, and roll the secret key |
 | `NUXT_STRIPE_E007` | The secret key and the publishable key have different modes, so payments will fail | Use two test keys or two live keys |
 | `NUXT_STRIPE_E008` | An old environment variable is set, but it is no longer read | Rename it |
@@ -72,7 +72,7 @@ For all kinds except `customer`, `message` is a general sentence in English. No 
 | `NUXT_STRIPE_E016` | The account of this event is not known, so there is no client for it | Read the account with `event.fetchEvent()`, or use `platform` on purpose |
 | `NUXT_STRIPE_E017` | Thin events need stripe 22.0.2 or newer on this runtime | Update stripe |
 | `NUXT_STRIPE_E018` | The webhook body is larger than 2 MiB | Point only Stripe to this route |
-| `NUXT_STRIPE_E019` | The path of a request pointed to another host, nothing was sent | Do not build request paths from input |
+| `NUXT_STRIPE_E019` | A request pointed to another host than the configured one, nothing was sent | Do not build requests from input. Another host belongs in `stripe.server.options.host` |
 | `NUXT_STRIPE_E020` | `returnUrl` or `refreshUrl` is not an absolute https URL, or contains a user name | Pass a fixed absolute URL |
 | `NUXT_STRIPE_E021` | `authorize` returned no account id | Return the account of the signed-in user, or throw a 403 |
 | `NUXT_STRIPE_E022` | The v2 account was read without the fields that are needed here | Use `stripe.v2.core.accounts.retrieve(id, { include: ['requirements', 'configuration.merchant', 'configuration.recipient'] })`. `event.fetchRelatedObject()` is not enough |

@@ -61,7 +61,9 @@ Every request of this client runs on the given account:
 
 - With the value `undefined`, that request runs on your platform. The Stripe SDK gives no way to notice it.
 - From `stripe` 22 on, this call reads the object as parameters instead of options. The module blocks it.
-- `stripe` 20 drops `stripeAccount` without an error when it is in the parameters of `rawRequest()`, and the request runs on your platform.
+- `stripe` 20 and 21 drop `stripeAccount` without an error when it is in the parameters of `rawRequest()`, and the request runs on your platform.
+
+Pick the parameters of a Stripe call by name. Never pass the query or the body of a request as a whole.
 
 Outside of a request, for example in a task or a queue, use `createServerStripe({ stripeAccount })`. Call it inside of a function: at the top level of a file, the server is not ready yet.
 
