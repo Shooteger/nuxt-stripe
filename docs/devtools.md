@@ -19,11 +19,9 @@ The [Nuxt DevTools](https://devtools.nuxt.com) 4 have a tab called Stripe:
 | Stripe CLI | Starts and stops `stripe listen`, and creates test events with `stripe trigger` |
 | Test cards | Card numbers by scenario |
 
-The panel needs `@nuxt/devtools` 4. Newer versions of Nuxt 4 do not install it by themselves any more, then add it: `pnpm add -D @nuxt/devtools`.
+The panel needs `@nuxt/devtools` 4. If it is missing, add it: `pnpm add -D @nuxt/devtools`.
 
-There is no panel with Nuxt 3, only the terminal. Keep the DevTools that Nuxt 3 brings along. Version 4 needs Vite 8, so the dev server of Nuxt 3 does not start with it.
-
-Each list keeps the last 200 entries and shows the newest 50. They are gone when you restart the dev server.
+Nuxt 3 has no panel, only the terminal. Do not install DevTools 4 there: the dev server does not start with it.
 
 Sending an event again does not contact Stripe. The module signs the stored event and posts it to your local route. This skips the event store, so your handler really runs again.
 
@@ -45,9 +43,7 @@ These buttons contact Stripe, with the client of your app:
 
 - **Load accounts** and **Load v2 accounts** load the first 10 accounts of your platform. Stripe sends no state in the list of v2 accounts, so load it for each account.
 - **Load state** loads one account. The state is the one of [`getStripeAccountState`](./connect.md). The panel forgets it when a webhook says that the account has changed.
-- **Create onboarding link** is there for v1 accounts that need it. The link opens once and is gone after five minutes at the latest. Whoever opens it can enter details for this account, so do not share it. The panel only has a local address for it, because coding agents can read the panel.
-
-The tab Requests marks these requests with "DevTools". They cause no warnings there.
+- **Create onboarding link** is there for v1 accounts that need it. The link opens once and is gone after five minutes at the latest. Whoever opens it can enter details for this account, so do not share it.
 
 The panel shows ids, states and names of fields. It never gets names, e-mail addresses, phone numbers, addresses or bank details.
 
@@ -101,7 +97,7 @@ No tool calls Stripe, starts the Stripe CLI or changes a file. The fields `path`
 
 ## Stay on your machine
 
-Do not open the dev server with a public tunnel. A program on your machine that forwards requests from the internet looks like you to the DevTools. For webhooks use [the Stripe CLI](#stripe-cli). If you need a tunnel, close the endpoint:
+Do not open the dev server with a public tunnel. Requests from the internet would look like yours to the DevTools. For webhooks use [the Stripe CLI](#stripe-cli). If you need a tunnel, close the endpoint:
 
 ```ts
 // file: nuxt.config.ts

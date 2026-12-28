@@ -22,7 +22,7 @@ What it does:
 
 Without the option, the module changes nothing and prints what you have to add. `security: false` turns off this hint.
 
-`'auto'` leaves a webhook route alone when its rules would also apply to another route, for example for `server/api/stripe/[tenant].post.ts`. The same is true for a webhook next to a catch-all route such as `[...slug].ts`: Nuxt applies the rules of `/api/webhook` to `/api/Webhook` too, and the catch-all route answers that one. Move the webhook to a path that no other route matches, for example `server/routes/stripe-webhook.post.ts`. The terminal shows the reason and the rule to copy.
+`'auto'` leaves a webhook route alone when its rules would also apply to another route: with a variable part like `[tenant].post.ts`, or next to a catch-all route like `[...slug].ts`. The terminal shows the reason and the rule to copy. Or move the webhook to a path that no other route matches, for example `server/routes/stripe-webhook.post.ts`.
 
 `security: false` in a route rule has no effect, `nuxt-security` ignores it. Turn off the single checks as below.
 

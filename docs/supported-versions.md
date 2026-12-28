@@ -28,4 +28,4 @@ Each major version of the two packages is made for one release of the Stripe API
 
 - `defineEventHandler` is no auto-import any more. Import it from `nuxt/server`, which exists from Nuxt 4.6 on, or from `h3`.
 - Import the functions of this module from `#stripe/server`, as in the examples.
-- With `nitropack`, Nuxt logs `NUXT_B8024` and `NUXT_B1040` for this module. Both are about the released versions of `@nuxt/kit`. A secret key in the public config answers pages with an error 500 there, instead of stopping the server.
+- With `nitropack`, Nuxt logs `NUXT_B8024` and `NUXT_B1040` for this module. You can ignore both. A secret key in the public config answers pages with an error 500 there, instead of stopping the server.

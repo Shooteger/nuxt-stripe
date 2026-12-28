@@ -70,7 +70,7 @@ The second argument has:
 
 | | |
 | --- | --- |
-| `stripe` | A client for the account of the event. For your own events it is the same as `platform` |
+| `stripe` | A client for the account of the event |
 | `platform` | A client for your own account |
 | `account` | The connected account, or `undefined` for your own events |
 | `source` | The name of the secret that matched |
@@ -102,7 +102,7 @@ Metadata is written by the account that owns the payment. On a platform, every s
 
 Stripe repeats for up to three days on live endpoints. The answer never contains your error message, it is in the log of your server.
 
-Use `retryLater()` when nothing is broken and it is only too early, for example because your order is not saved yet. It does not count as an error in your [monitoring](./hooks.md). Throw it: when a handler returns it, the event counts as handled.
+Use `retryLater()` when nothing is broken and it is only too early, for example because your order is not saved yet. Throw it, do not return it.
 
 ```ts
 // file: server/api/webhooks/subscriptions.post.ts
@@ -153,14 +153,12 @@ Copy a store for your database:
 
 When the store needs the request, pass a function: `store: event => myStore(event)`.
 
-How it works: the store reserves the event for one delivery. A second one gets a 409 and Stripe tries again later. When the handler has finished, the event is marked as done and later deliveries answer 200 without running anything. When the handler throws, the reservation is removed.
+While one delivery runs, a second one gets a 409 and Stripe tries again later. After the handler has finished, later deliveries get a 200 and run nothing. When the handler throws, the event can run again.
 
-Know its limits:
-
-- **It is "at least once", not "exactly once".** When your server dies after the handler's work and before the event is marked as done, the event runs again. Write handlers that can run twice, for example `set status = 'paid'` instead of `add 1 to sales`, or an [idempotency key](https://docs.stripe.com/api/idempotent_requests) for calls to Stripe.
-- A reservation ends after 5 minutes in our recipes. A handler must be faster than that. Put slow work into a queue.
-- The key contains the name of the secret, so several routes can use one store. Give each route its own secret names, and do not rename a secret while events can still arrive.
-- Two endpoints that send the same events to one route run your handler once per endpoint. Select different events for them.
+- **It is "at least once", not "exactly once".** When your server dies between the work of the handler and the end of the delivery, the event runs again. Write handlers that can run twice: `set status = 'paid'` instead of `add 1 to sales`, or an [idempotency key](https://docs.stripe.com/api/idempotent_requests) for calls to Stripe.
+- A handler must be faster than the reservation, 5 minutes in our recipes. Put slow work into a queue.
+- Give each route its own secret names when several routes use one store, and do not rename a secret while events can still arrive.
+- Two endpoints that send the same event to one route run the handler twice. Select different events for them.
 
 To write your own store, implement the three functions of `StripeEventStore`:
 

@@ -5,13 +5,9 @@
 [![License][license-src]][license-href]
 [![Nuxt][nuxt-src]][nuxt-href]
 
-Take payments with [Stripe](https://stripe.com) in a Nuxt app: a typed Stripe client on the server, Stripe.js in the browser, webhooks, and Stripe Connect.
+[Stripe](https://stripe.com) for Nuxt 3, 4 and 5 (experimental).
 
-## Your first payment
-
-You need a Nuxt app and the two test keys of your [Stripe account](https://dashboard.stripe.com/test/apikeys).
-
-**1. Install**
+## Install
 
 ```bash
 npm install @shooteger/nuxt-stripe stripe @stripe/stripe-js
@@ -25,125 +21,69 @@ export default defineNuxtConfig({
 ```
 
 ```env
-# .env
+# .env, with the keys from https://dashboard.stripe.com/test/apikeys
 NUXT_STRIPE_SECRET_KEY=sk_test_...
 NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_...
 ```
 
-**2. Create the payment on the server**
+Use it on the server:
 
 ```ts
-// file: server/api/checkout.post.ts
+// file: server/api/balance.get.ts
 import { useServerStripe } from '#stripe/server'
 
 export default defineEventHandler(async (event) => {
-  const session = await useServerStripe(event).checkout.sessions.create({
-    mode: 'payment',
-    line_items: [{
-      quantity: 1,
-      price_data: { currency: 'eur', unit_amount: 2500, product_data: { name: 'Poster' } },
-    }],
-    success_url: 'http://localhost:3000/?paid=yes',
-    cancel_url: 'http://localhost:3000/',
-  })
-  return { url: session.url }
+  const balance = await useServerStripe(event).balance.retrieve()
+  return { livemode: balance.livemode }
 })
 ```
 
-**3. Send the buyer to Stripe**
+Next: [your first payment](./docs/getting-started.md).
 
-```vue
-<!-- file: app/app.vue -->
-<script setup lang="ts">
-const route = useRoute()
+Needs Nuxt 3.21, Node.js 22.19, `stripe` 20 and `@stripe/stripe-js` 9, or newer. Without the browser part, leave out `@stripe/stripe-js`. Newer major versions of the Stripe packages than the tested ones only cause a warning, see [Supported versions](./docs/supported-versions.md).
 
-async function buy() {
-  const { url } = await $fetch('/api/checkout', { method: 'POST' })
-  if (url) await navigateTo(url, { external: true })
-}
-</script>
+## Features
 
-<template>
-  <p v-if="route.query.paid">Thank you!</p>
-  <button v-else @click="buy">Buy the poster for €25</button>
-</template>
-```
+- Typed Stripe client on the server, Stripe.js in the browser
+- Webhooks with signature check, typed events and protection against duplicates
+- Payment Element with `useStripeElements`
+- Stripe Connect: requests bound to one account, onboarding, account state
+- Stops the build or the server when a secret key would reach the browser
+- Nuxt DevTools panel (DevTools 4) and test tools that need no Stripe account
 
-Start the app with `npm run dev`, click the button and pay with the test card `4242 4242 4242 4242`, any future date and any CVC.
+## Migration
 
-**4. Find out that it was paid**
+From v3, older versions or `@unlok-co/nuxt-stripe`: [MIGRATION.md](./MIGRATION.md). What is new: [changelog](./CHANGELOG.md).
 
-Anybody can open the "Thank you" address. Only a webhook tells you that the money is there:
+## Documents
 
-```ts
-// file: server/api/webhooks/stripe.post.ts
-import { defineStripeWebhook } from '#stripe/server'
-
-export default defineStripeWebhook({
-  on: {
-    'checkout.session.completed': (event) => {
-      const session = event.data.object
-      if (session.payment_status === 'paid') console.log('Paid:', session.id, session.amount_total)
-    },
-  },
-})
-```
-
-For a local test, let the [Stripe CLI](https://docs.stripe.com/stripe-cli) forward the events. It prints a secret that starts with `whsec_`. Put it in your `.env` as `NUXT_STRIPE_WEBHOOK_SECRETS_PLATFORM` and restart the app.
-
-```bash
-stripe listen --events checkout.session.completed --forward-to localhost:3000/api/webhooks/stripe
-```
-
-## What do you want to do?
-
-| Task | Read |
+| Payments | |
 | --- | --- |
-| Sell with a payment page of Stripe, and keep track of orders | [Checkout](./docs/checkout.md) |
-| Sell subscriptions | [Subscriptions](./docs/subscriptions.md) |
-| Put the payment form into your own page | [Payment Element](./docs/payment-element.md) |
-| Handle events of Stripe once and safely | [Webhooks](./docs/webhooks.md) |
-| Take payments for other businesses (platforms, marketplaces) | [Connect](./docs/connect.md) |
-| Load Stripe.js when and how you want | [Stripe.js in the browser](./docs/client.md) |
-| Test without a Stripe account | [Testing](./docs/testing.md) |
-| Use it with a Content Security Policy, `nuxt-security` or `nuxt-csurf` | [Security](./docs/security.md) |
-| See webhooks and requests while you develop | [DevTools](./docs/devtools.md) |
-| Send errors to your monitoring | [Hooks](./docs/hooks.md) |
-| Look up a message like `NUXT_STRIPE_E001` | [Errors](./docs/errors.md) |
-| Change an option | [Configuration](./docs/configuration.md) |
+| [Getting started](./docs/getting-started.md) | Your first payment |
+| [Checkout](./docs/checkout.md) | Payment page of Stripe, with orders |
+| [Subscriptions](./docs/subscriptions.md) | Subscribe, renew, cancel |
+| [Payment Element](./docs/payment-element.md) | Payment form in your own page |
+| [Webhooks](./docs/webhooks.md) | Handle events of Stripe |
+| [Connect](./docs/connect.md) | Payments for other businesses |
 
-The [playground](./playground) is a small shop with a seller, and it needs no Stripe account. Clone the repository and run `pnpm install && pnpm dev`. Only the tab Stripe CLI of the DevTools starts the real program, which refuses the made-up key.
-
-## Three rules
-
-- **Prices come from the server.** Never take an amount from the browser.
-- **Fulfil orders in the webhook**, not on the page the buyer comes back to.
-- **Keep the secret key on the server.** The build fails when it is anywhere in the public config, and the server refuses to run when `NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` is not a publishable key.
-
-## Requirements
-
-| | Version |
+| Reference | |
 | --- | --- |
-| Nuxt | 3.21 or newer, 4, and 5 (experimental, Nuxt 5 is a prerelease) |
-| Node.js | 22.19 or newer |
-| `stripe` | 20 or newer, tested up to 23 |
-| `@stripe/stripe-js` | 9 or newer, tested up to 10. Only needed for the browser part, the example above works without it |
+| [Configuration](./docs/configuration.md) | Options and environment variables |
+| [Stripe.js](./docs/client.md) | `useClientStripe` |
+| [Hooks](./docs/hooks.md) | Monitoring |
+| [Errors](./docs/errors.md) | All codes, and what to show the buyer |
+| [Security](./docs/security.md) | Content Security Policy, `nuxt-security`, `nuxt-csurf` |
+| [Testing](./docs/testing.md) | Test without a Stripe account |
+| [DevTools](./docs/devtools.md) | Panel, Stripe CLI, MCP tools |
+| [Supported versions](./docs/supported-versions.md) | Nuxt, Nitro, Node.js, Stripe |
 
-Newer major versions of the Stripe packages are not blocked. The module only prints a warning that they are untested.
+Recipes: event store with [Postgres or Supabase](./docs/recipes/event-store-postgres.md) or [Redis](./docs/recipes/event-store-redis.md), [own Stripe keys per tenant](./docs/recipes/tenant-keys.md).
 
-On Nuxt 5, import `defineEventHandler` from `nuxt/server`, it is no auto-import there. More in [Supported versions](./docs/supported-versions.md).
-
-## Coding agents
-
-The package contains instructions for coding agents that fit the installed version: `node_modules/@shooteger/nuxt-stripe/skills/nuxt-stripe/SKILL.md`. Copy the folder `nuxt-stripe` into the skills folder of your agent, or tell your agent to read the file. [llms.txt](./llms.txt) lists all pages.
-
-## Update
-
-[MIGRATION.md](./MIGRATION.md) has the steps from 3.x, from older versions and from `@unlok-co/nuxt-stripe`. The changes of each version are in the [changelog](./CHANGELOG.md).
+For coding agents: [SKILL.md](./skills/nuxt-stripe/SKILL.md) is part of the package, [llms.txt](./llms.txt) lists all pages.
 
 ## Contribute
 
-See [CONTRIBUTING.md](./CONTRIBUTING.md).
+See [CONTRIBUTING.md](./CONTRIBUTING.md). The [playground](./playground) needs no Stripe account.
 
 ## License
 

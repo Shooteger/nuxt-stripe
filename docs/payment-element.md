@@ -2,7 +2,7 @@
 
 The Payment Element is the payment form of Stripe inside of your own page. You build the page around it, and you create the payment (a PaymentIntent) yourself. If a payment page of Stripe is good enough, use [Checkout](./checkout.md): it is less code.
 
-`useStripeElements` mounts the form, waits for everything it needs, and cleans up. There is no component to import. If you want ready-made components, [`@vue-stripe/vue-stripe`](https://www.npmjs.com/package/@vue-stripe/vue-stripe) has them.
+`useStripeElements` mounts the form, waits for everything it needs, and cleans up. For ready-made components, use [`@vue-stripe/vue-stripe`](https://www.npmjs.com/package/@vue-stripe/vue-stripe).
 
 You need `@stripe/stripe-js` for this page.
 
@@ -71,7 +71,8 @@ async function pay() {
 - `container` is a template ref. Put it on an empty element.
 - The form appears when there is a client secret, a container and Stripe.js. The order does not matter.
 - When the client secret changes, the old form is removed and a new one is created.
-- A second click while a payment runs does no harm, `confirm()` returns the running call. If you show a spinner of your own, hide it on the browser event `pageshow` too: with the back button, the page can come back as it was, and a call that has left the page never ends.
+- A second click while a payment runs does no harm.
+- If you show a spinner of your own, hide it on the browser event `pageshow` too. Otherwise it is still there after the back button.
 - `status` is `idle`, `loading`, `ready` or `error`. `error` is set when the form cannot be shown, for example because an ad blocker stops Stripe.js. Then offer a button that calls `retry()`.
 
 ## 3. Confirm
@@ -88,7 +89,7 @@ async function pay() {
 | `returnUrl` | Required. Some payment methods leave your page, Stripe sends the buyer back to this address. It can be relative |
 | `redirect` | `'if_required'` (default) or `'always'` |
 | `params` | More data for Stripe, for example billing details that you collect yourself |
-| `beforeConfirm` | Runs when the form is valid and before the payment starts. When it throws, nobody pays. The same is true when the client secret or the account changes meanwhile: the result is the error `NUXT_STRIPE_C007`, and the buyer clicks again |
+| `beforeConfirm` | Runs when the form is valid and before the payment starts. When it throws, nobody pays. Do not change the client secret or the account in it (`NUXT_STRIPE_C007`) |
 
 Use `beforeConfirm` to reserve stock or to save the address. Wallets such as Apple Pay only work when `confirm()` runs directly in the click, so do not `await` anything before it:
 

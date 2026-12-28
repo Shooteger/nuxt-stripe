@@ -72,7 +72,7 @@ Do not log the Stripe client (`console.log(stripe)`): before version 23.3.0, `st
 
 ## Imports
 
-All composables and server functions are auto-imports. On the server you can also import them from `#stripe/server`, as the examples do. That works on every host, also without auto-imports.
+All composables and server functions are auto-imports. On the server you can also import them from `#stripe/server`, as the examples do.
 
 Types come from the package:
 
