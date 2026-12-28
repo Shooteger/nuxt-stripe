@@ -83,7 +83,7 @@ For coding agents: [SKILL.md](./skills/nuxt-stripe/SKILL.md) is part of the pack
 
 ## Contribute
 
-See [CONTRIBUTING.md](./CONTRIBUTING.md). The [playground](./playground) needs no Stripe account.
+Pull requests are welcome, see [CONTRIBUTING.md](./CONTRIBUTING.md). The [playground](./playground) needs no Stripe account.
 
 ## License
 

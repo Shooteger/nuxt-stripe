@@ -1,22 +1,23 @@
 # Contributing
 
-```bash
-pnpm install
-pnpm dev          # the playground
-pnpm lint
-pnpm test
-pnpm test:types
-pnpm test:e2e     # in a browser, once before: pnpm exec playwright install chromium
-pnpm test:matrix  # the packed module on every supported Nuxt version
-```
+Pull requests are welcome. I maintain this module alone, so I review and merge them myself, and it can take a few days.
 
-## Release
+- **Bug:** open an [issue](https://github.com/Shooteger/nuxt-stripe/issues), or send a pull request with the fix.
+- **New feature or breaking change:** open an issue first, so you do no work that I cannot merge.
 
-To release, run `pnpm release` on `main`. It runs all checks, sets the version, writes the changelog, pushes the commit and the tag, publishes to npm and makes the release on GitHub. In the end it compares the three.
+## Pull requests
 
-- You need `pnpm login` and `gh auth login` once.
-- The version comes from the commits. Name one to choose it: `pnpm release 4.0.0`.
-- `pnpm release --dry-run` shows the version and the changelog, and changes nothing.
-- It works in a temporary clone, so you can go on working. Before the push a failure leaves nothing behind. After the push run `pnpm release` again, it finishes the same version.
+1. Fork the repository and create a branch from `main`.
+2. Run `pnpm install`, then `pnpm dev` for the playground. It needs no Stripe account.
+3. Keep it to one topic. Add a test, and update the docs when the behaviour changes.
+4. Run the checks:
 
-For a package with provenance, run `pnpm release:prepare`, then the workflow "Release" on GitHub with the new tag, and then `pnpm release`, which only adds the release on GitHub.
+   ```bash
+   pnpm lint
+   pnpm test
+   pnpm test:types
+   ```
+
+5. Write the commits like `fix: …`, `feat: …` or `docs: …` ([Conventional Commits](https://www.conventionalcommits.org)).
+
+Do not change the version or `CHANGELOG.md`, I do that with the release. Never put a real Stripe key into code, tests or issues.
