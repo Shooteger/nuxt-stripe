@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { loadNuxt } from '@nuxt/kit'
 import type { Nuxt, NuxtConfig } from '@nuxt/schema'
+import { devDependencies, peerDependencies } from '../../package.json'
 
 const rootDir = fileURLToPath(new URL('../fixtures/basic', import.meta.url))
 // Same module, but without the keys of `basic`, which would fill every gap
@@ -277,20 +278,50 @@ describe('module setup', () => {
     })
   })
 
-  it('warns about an installed Stripe package outside of the supported range', async () => {
-    // In the repo, so Nuxt itself is found
-    const project = await mkdtemp(fileURLToPath(new URL('../fixtures/.tmp-', import.meta.url)))
-    try {
-      await mkdir(join(project, 'node_modules/stripe'), { recursive: true })
-      await writeFile(join(project, 'node_modules/stripe/package.json'), JSON.stringify({ name: 'stripe', version: '19.3.0' }))
-      const output = (await captureOutput(() => load({ modules: [fileURLToPath(new URL('../../src/module', import.meta.url))] }, project))).join('')
+  describe('installed Stripe packages', () => {
+    async function loadWith(id: string, version: string) {
+      // In the repo, so Nuxt itself is found
+      const project = await mkdtemp(fileURLToPath(new URL('../fixtures/.tmp-', import.meta.url)))
+      try {
+        await mkdir(join(project, 'node_modules', id), { recursive: true })
+        await writeFile(join(project, 'node_modules', id, 'package.json'), JSON.stringify({ name: id, version }))
+        return (await captureOutput(() => load({ modules: [fileURLToPath(new URL('../../src/module', import.meta.url))] }, project))).join('')
+      }
+      finally {
+        await rm(project, { recursive: true, force: true })
+      }
+    }
+
+    it.each([
+      ['stripe', '19.3.0'],
+      ['@stripe/stripe-js', '8.1.0'],
+    ])('warns about %s %s, which is too old', async (id, version) => {
+      const output = await loadWith(id, version)
 
       expect(output).toContain('NUXT_STRIPE_B010')
-      expect(output).toContain('stripe: 19.3.0 is installed')
-    }
-    finally {
-      await rm(project, { recursive: true, force: true })
-    }
+      expect(output).toContain(`${id}: ${version} is installed`)
+    })
+
+    it.each([
+      ['stripe', '24.0.0'],
+      ['stripe', '100.0.0-beta.1'],
+      ['@stripe/stripe-js', '11.0.0'],
+    ])('only warns that %s %s is untested', async (id, version) => {
+      const output = await loadWith(id, version)
+
+      expect(output).toContain('NUXT_STRIPE_B012')
+      expect(output).toContain(`${id}: ${version} is installed`)
+      expect(output).not.toContain('NUXT_STRIPE_B010')
+    })
+
+    // Fails when a new major version is added to the devDependencies and not to STRIPE_MAJORS
+    it.each(['stripe', '@stripe/stripe-js'] as const)('says nothing about the oldest and the tested version of %s', async (id) => {
+      const oldest = peerDependencies[id].replace('>=', '')
+      const tested = devDependencies[id].replace('^', '')
+
+      expect(await loadWith(id, oldest)).not.toMatch(/NUXT_STRIPE_B01[02]/)
+      expect(await loadWith(id, tested)).not.toMatch(/NUXT_STRIPE_B01[02]/)
+    })
   })
 
   describe('guards', () => {

@@ -17,7 +17,7 @@ The names of the package, the config key `stripe`, the environment variables, `u
 
 **Check these first:**
 
-1. **Stripe packages.** `stripe` 20 to 23 and `@stripe/stripe-js` 9 or 10 are supported. The API version changes with them, so read the [changelog of Stripe](https://docs.stripe.com/changelog) for the versions you skip. To keep older packages, stay on version 3 of this module.
+1. **Stripe packages.** You need `stripe` 20 or newer and `@stripe/stripe-js` 9 or newer. The API version changes with them, so read the [changelog of Stripe](https://docs.stripe.com/changelog) for the versions you skip. To keep older packages, stay on version 3 of this module.
 
 2. **Search your server code for `stripeAccount`.** Passing it to a single request is dangerous after an update of `stripe`: from version 22 on, `stripe.customers.retrieve(id, { stripeAccount })` reads it as a parameter and not as an option, so the request would run on your own account. The module blocks such a request with `NUXT_STRIPE_E005`. Use a client for that account instead:
 

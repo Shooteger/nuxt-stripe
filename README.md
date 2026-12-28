@@ -126,8 +126,10 @@ The [playground](./playground) is a small shop with a seller, and it needs no St
 | --- | --- |
 | Nuxt | 3.21 or newer, 4, and 5 (experimental, Nuxt 5 is a prerelease) |
 | Node.js | 22.19 or newer |
-| `stripe` | 20 to 23 |
-| `@stripe/stripe-js` | 9 or 10. Only needed for the browser part, the example above works without it |
+| `stripe` | 20 or newer, tested up to 23 |
+| `@stripe/stripe-js` | 9 or newer, tested up to 10. Only needed for the browser part, the example above works without it |
+
+Newer major versions of the Stripe packages are not blocked. The module only prints a warning that they are untested.
 
 On Nuxt 5, import `defineEventHandler` from `nuxt/server`, it is no auto-import there. More in [Supported versions](./docs/supported-versions.md).
 

@@ -184,8 +184,9 @@ While `nuxt dev` runs, the MCP endpoint of the Nuxt DevTools has the tools `nuxt
 | `NUXT_STRIPE_B007` | `stripe.server.options` must not contain a connected account, every request of the platform would run on it | Use `useServerStripe(event, { stripeAccount })` |
 | `NUXT_STRIPE_B008` | An entry of `stripe.server.webhookSecrets` is not valid | Use the signing secret (whsec_) of the endpoint as value, and a name of letters and digits that starts with a lowercase letter |
 | `NUXT_STRIPE_B009` | A webhook route is blocked by nuxt-security or nuxt-csurf | Copy the snippet to your nuxt.config, or set `stripe.security: 'auto'` |
-| `NUXT_STRIPE_B010` | An installed Stripe package has a version that this module does not support | Install a supported major version |
+| `NUXT_STRIPE_B010` | An installed Stripe package is too old for this module | Update it, or stay on version 3 of this module |
 | `NUXT_STRIPE_B011` | `stripe.client.publishableKey` is not a publishable key (pk_), and it is sent to every visitor | Use your publishable key (pk_) without anything around it, or leave it out and set NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY |
+| `NUXT_STRIPE_B012` | An installed Stripe package is newer than the versions this module is tested with. It can work, nothing is blocked | Test your payments, and look for an update of this module |
 | `NUXT_STRIPE_E001` | No secret key is configured | Set NUXT_STRIPE_SECRET_KEY |
 | `NUXT_STRIPE_E002` | The configured secret key is a publishable key (pk_) or a webhook secret (whsec_), or has quotes or other text around it | Set NUXT_STRIPE_SECRET_KEY to your secret key (sk_) or a restricted key (rk_), without anything around it |
 | `NUXT_STRIPE_E003` | `useServerStripe` was called without the event of the current request | Pass the `event` of your event handler, or use `createServerStripe()` outside of a request |

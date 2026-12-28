@@ -13,8 +13,10 @@ Each of these is built and started in CI with the packed module, 3.21 with the o
 | Package | Versions |
 | --- | --- |
 | Node.js | 22.19 and newer |
-| `stripe` | 20, 21, 22, 23 |
-| `@stripe/stripe-js` (optional) | 9, 10 |
+| `stripe` | 20 and newer, tested up to 23 |
+| `@stripe/stripe-js` (optional) | 9 and newer, tested up to 10 |
+
+A newer major version of a Stripe package installs and builds, with the warning `NUXT_STRIPE_B012`: it is not tested with this module yet. Test your payments before you use it in production.
 
 For older Stripe packages, stay on version 3 of this module.
 

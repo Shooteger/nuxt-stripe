@@ -19,7 +19,7 @@ import type { NuxtModule } from "@nuxt/schema";
 import { createDefu } from "defu";
 import type Stripe from "stripe";
 import type { StripeConstructorOptions } from "@stripe/stripe-js";
-import { peerDependencies, version } from "../package.json";
+import { version } from "../package.json";
 import { NuxtStripeError, stripeMessage } from "./runtime/errors.ts";
 import type { StripeErrorCode, StripeWarning } from "./runtime/errors.ts";
 import { isPublishableKey, isWebhookSecret, isWrongSecretKey, modeMismatch } from "./runtime/utils/keys.ts";
@@ -75,6 +75,13 @@ const mergeConfig = createDefu((object, key, value) => {
     return true;
   }
 });
+
+// The oldest major version that works, and the newest one that is tested. Newer ones are allowed (see
+// `peerDependencies`) and only cause a warning: a new version of Stripe must not block an app.
+const STRIPE_MAJORS = {
+  "stripe": { oldest: 20, tested: 23 },
+  "@stripe/stripe-js": { oldest: 9, tested: 10 },
+};
 
 // Not `require('<id>/package.json')`: stripe does not export that file
 function installedVersion(id: string, rootDir: string): string | undefined {
@@ -225,10 +232,10 @@ const module: NuxtModule<ModuleOptions> = defineNuxtModule<ModuleOptions>({
       "@stripe/stripe-js": installedVersion("@stripe/stripe-js", nuxt.options.rootDir),
     };
     for (const id of ["stripe", "@stripe/stripe-js"] as const) {
-      const major = installed[id]?.split(".")[0];
-      if (major && !peerDependencies[id].includes(`^${major}.`)) {
-        warn("NUXT_STRIPE_B010", { [id]: `${installed[id]} is installed, supported is ${peerDependencies[id]}` });
-      }
+      const major = Number.parseInt(installed[id] ?? "");
+      const { oldest, tested } = STRIPE_MAJORS[id];
+      if (major < oldest) warn("NUXT_STRIPE_B010", { [id]: `${installed[id]} is installed, ${oldest} or newer is needed` });
+      if (major > tested) warn("NUXT_STRIPE_B012", { [id]: `${installed[id]} is installed, tested up to ${tested}` });
     }
 
     // Pre-bundle Stripe.js in dev: Vite otherwise discovers it on the first useClientStripe() call

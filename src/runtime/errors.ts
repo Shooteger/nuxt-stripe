@@ -43,12 +43,16 @@ const SETUP_AND_SERVER = {
     fix: 'Copy the snippet to your nuxt.config, or set `stripe.security: \'auto\'`',
   },
   NUXT_STRIPE_B010: {
-    cause: 'An installed Stripe package has a version that this module does not support',
-    fix: 'Install a supported major version',
+    cause: 'An installed Stripe package is too old for this module',
+    fix: 'Update it, or stay on version 3 of this module',
   },
   NUXT_STRIPE_B011: {
     cause: '`stripe.client.publishableKey` is not a publishable key (pk_), and it is sent to every visitor',
     fix: 'Use your publishable key (pk_) without anything around it, or leave it out and set NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY',
+  },
+  NUXT_STRIPE_B012: {
+    cause: 'An installed Stripe package is newer than the versions this module is tested with. It can work, nothing is blocked',
+    fix: 'Test your payments, and look for an update of this module',
   },
 
   NUXT_STRIPE_E001: {
