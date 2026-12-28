@@ -1,0 +1,34 @@
+name: Bug
+description: Something does not work
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Please post no real Stripe keys. For a security problem, use [this form](https://github.com/Shooteger/nuxt-stripe/security/advisories/new) instead.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happens, and what did you expect?
+      description: With the error message or its code (`NUXT_STRIPE_...`), if there is one.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: How can I reproduce it?
+      description: Best is a link to a small repository. The steps and the code are fine too.
+    validations:
+      required: true
+  - type: textarea
+    id: versions
+    attributes:
+      label: Versions
+      description: Run `npx nuxt info` and add your versions of the packages below.
+      value: |
+        @shooteger/nuxt-stripe:
+        stripe:
+        @stripe/stripe-js:
+
+        nuxt info:
+    validations:
+      required: true

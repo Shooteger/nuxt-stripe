@@ -40,7 +40,9 @@ export default defineEventHandler(async (event) => {
 
 Next: [your first payment](./docs/getting-started.md).
 
-Needs Nuxt 3.21, Node.js 22.19, `stripe` 20 and `@stripe/stripe-js` 9, or newer. Without the browser part, leave out `@stripe/stripe-js`. Newer major versions of the Stripe packages than the tested ones only cause a warning, see [Supported versions](./docs/supported-versions.md).
+You need at least Nuxt 3.21, Node.js 22.19, `stripe` 20 and `@stripe/stripe-js` 9. If you only use the server part, you don't need `@stripe/stripe-js`.
+
+A brand new Stripe version? It is not blocked, you just see a warning that we have not tested it yet. More in [Supported versions](./docs/supported-versions.md).
 
 ## Features
 
@@ -83,7 +85,7 @@ For coding agents: [SKILL.md](./skills/nuxt-stripe/SKILL.md) is part of the pack
 
 ## Contribute
 
-Pull requests are welcome, see [CONTRIBUTING.md](./CONTRIBUTING.md). The [playground](./playground) needs no Stripe account.
+Pull requests are welcome, see [CONTRIBUTING.md](./CONTRIBUTING.md). The [playground](./playground) needs no Stripe account. Found a security problem? See [SECURITY.md](./SECURITY.md).
 
 ## License
 
