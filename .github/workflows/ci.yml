@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        script: [lint, test, test:types]
+        script: [lint, test, test:types, check:package]
         node: [24]
         include:
           # Lowest version allowed by "engines"
