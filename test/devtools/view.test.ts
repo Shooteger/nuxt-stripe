@@ -62,6 +62,15 @@ describe('buildPanel', () => {
     expect(code[1]!.replace(/\s/g, '')).toBe(error.replace(/\s/g, ''))
   })
 
+  it('breaks a long list of thin events inside its quotes', () => {
+    const events = Array.from({ length: 6 }, (_, index) => `v2.core.account[configuration.type_${index}].updated`).join(',')
+    const command = `stripe listen --events "${events}" --forward-to http://localhost:3000/api/webhook`
+    const { code } = build({ listen: { '/api/webhook': command } })
+
+    for (const line of code[0]!.split('\n')) expect(line.length).toBeLessThanOrEqual(70)
+    expect(code[0]!.replaceAll('\\\n', '').replace(/ +/g, ' ')).toBe(command)
+  })
+
   it('shows the snippet of a warning as code', () => {
     const message = `${stripeMessage('NUXT_STRIPE_B009', { route: '/api/webhook' })}\n\n{ "routeRules": {} }\n`
     const { texts, code } = build({ overview: { ...overview, warnings: [{ code: 'NUXT_STRIPE_B009', message }] } })

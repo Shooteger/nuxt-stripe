@@ -18,7 +18,7 @@ import { registerAgentTools } from './agent'
 import type { AgentHost, Overview } from './agent'
 import { createCli, findCli } from './cli'
 import { createConnect, LINK_PATH } from './connect'
-import { handledTypes, listenArgs } from './listen'
+import { handledTypes, listenArgs, listenCommand } from './listen'
 import { createState } from './state'
 import { TRIGGER_EVENTS } from './trigger-events'
 import { buildPanel } from './view'
@@ -152,7 +152,7 @@ export function setupDevtools(
   // The CLI needs a real address
   const cliRoutes = () => routes.filter(({ route }) => !isDynamic(route))
   const argsOf = ({ file, route }: StripeWebhookRoute) => listenArgs(file, origin() + routePath(nuxt.options.app, route))
-  const commands = () => Object.fromEntries(routes.map(route => [route.route, `stripe ${argsOf(route).join(' ')}`]))
+  const commands = () => Object.fromEntries(routes.map(route => [route.route, listenCommand(argsOf(route))]))
 
   nuxt.hook('modules:done', async () => {
     routes = await findWebhookRoutes(nuxt)

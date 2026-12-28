@@ -41,14 +41,20 @@ export function handledTypes(file: string, source = read(file)): string[] | unde
   return on ? objectKeys(source, code, on.index + on[0].length - 1) : undefined
 }
 
+/** The command to copy into a shell. zsh refuses brackets without quotes, and thin events have them */
+export const listenCommand = (args: string[]) => ['stripe', ...args.map(arg => /[[\]]/.test(arg) ? `"${arg}"` : arg)].join(' ')
+
 /** The arguments of the Stripe CLI for sending events to a local webhook route */
 export function listenArgs(file: string, url: string): string[] {
   const source = read(file)
   const types = handledTypes(file, source)
 
-  // Thin events have a version in front, and Stripe sends both formats separately
+  // Thin events have a version in front. The CLI refuses both formats in one command
   const snapshots = types?.filter(type => /^(?!v\d\.)[\w.]+$/.test(type))
-  const events = snapshots?.length ? ['--events', snapshots.join(',')] : [types?.length ? '--all-thin' : '--all-snapshot']
+  // Not `--all-thin`: Stripe sends a thin copy of nearly every event of the account
+  const thin = types?.filter(type => /^v\d\.[\w.[\]]+$/.test(type))
+  const wanted = snapshots?.length ? snapshots : thin
+  const events = wanted?.length ? ['--events', wanted.join(',')] : ['--all-snapshot']
 
   const secrets = /\bsecrets\s*:\s*\[([^\]]*)\]/.exec(source)?.[1]
   const target = secrets && /^['"]connect['"],?$/.test(secrets.trim()) ? '--forward-connect-to' : '--forward-to'

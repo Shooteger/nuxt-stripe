@@ -67,7 +67,7 @@ function commandBlock(command: string): Node {
     : command
         .replaceAll(' --', ' \\\n  --')
         // The first line has `--events` in front
-        .replace(/[\w.,]{57,}/g, list => list.replace(/[\w.,]{1,55},\b/g, '$&\\\n'))
+        .replace(/[\w.,[\]]{57,}/g, list => list.replace(/[\w.,[\]]{1,55},\b/g, '$&\\\n'))
   return codeBlock(lines, 'bash')
 }
 
