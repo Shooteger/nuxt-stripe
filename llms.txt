@@ -15,6 +15,7 @@ Read the skill first. It is part of the package, fits the installed version, and
 
 - [First payment](https://github.com/Shooteger/nuxt-stripe/blob/main/README.md): install, keys, Checkout, webhook
 - [Checkout](https://github.com/Shooteger/nuxt-stripe/blob/main/docs/checkout.md): orders, payment page of Stripe, embedded page
+- [Subscriptions](https://github.com/Shooteger/nuxt-stripe/blob/main/docs/subscriptions.md): Checkout, access, customer portal
 - [Payment Element](https://github.com/Shooteger/nuxt-stripe/blob/main/docs/payment-element.md): `useStripeElements`, confirm, return page
 - [Webhooks](https://github.com/Shooteger/nuxt-stripe/blob/main/docs/webhooks.md): `defineStripeWebhook`, secrets, event store, thin events
 - [Connect](https://github.com/Shooteger/nuxt-stripe/blob/main/docs/connect.md): requests on connected accounts, onboarding, account state, embedded components
@@ -31,6 +32,7 @@ Read the skill first. It is part of the package, fits the installed version, and
 
 - [Event store with Postgres or Supabase](https://github.com/Shooteger/nuxt-stripe/blob/main/docs/recipes/event-store-postgres.md)
 - [Event store with Redis](https://github.com/Shooteger/nuxt-stripe/blob/main/docs/recipes/event-store-redis.md)
+- [Own Stripe keys per tenant](https://github.com/Shooteger/nuxt-stripe/blob/main/docs/recipes/tenant-keys.md)
 
 ## Update
 

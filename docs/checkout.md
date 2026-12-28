@@ -226,6 +226,10 @@ onBeforeUnmount(() => checkout?.destroy())
 
 `stripe` 20 calls this mode `embedded` instead of `embedded_page`.
 
+## Sell a subscription
+
+See [Subscriptions](./subscriptions.md).
+
 ## Sell for somebody else
 
 On a platform, the session can belong to the account of a seller. See [Connect](./connect.md).

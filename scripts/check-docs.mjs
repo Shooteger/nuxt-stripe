@@ -48,7 +48,7 @@ async function checkCode(doc) {
 
   files.set('nuxt.config.ts', `export default defineNuxtConfig({
   modules: ['nuxt-security', 'nuxt-csurf', '../../../src/module'],
-  runtimeConfig: { siteUrl: '' },
+  runtimeConfig: { siteUrl: '', proPriceId: '' },
   future: { compatibilityVersion: 4 },
 })\n`)
   const isNode = path => /^(?:config|test)\//.test(path)

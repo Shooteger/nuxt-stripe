@@ -56,6 +56,10 @@ export default defineEventHandler(async (event) => {
 
 In the page: `const { url } = await $fetch('/api/checkout', { method: 'POST' })`, then `if (url) await navigateTo(url, { external: true })`.
 
+## Subscriptions
+
+Checkout with `mode: 'subscription'`, a `customer` that is saved with the user, and a price id from the config. Give access by the status that the handlers of `customer.subscription.created`, `.updated` and `.deleted` save, never by the return page. Changes and cancellation: `billingPortal.sessions.create({ customer, return_url })`. Full example: https://github.com/Shooteger/nuxt-stripe/blob/main/docs/subscriptions.md
+
 ## Payment Element
 
 The server creates a PaymentIntent and returns its `client_secret`. In the page:

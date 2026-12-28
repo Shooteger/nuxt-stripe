@@ -11,7 +11,9 @@
 npm install @shooteger/nuxt-stripe@latest stripe@latest @stripe/stripe-js@latest
 ```
 
-Leave out `@stripe/stripe-js` if you only use the server part. The names of the package, the config key `stripe`, the environment variables, `useServerStripe(event)`, `useClientStripe()` and `#stripe/server` stay the same. If you only use those, you are probably done.
+Leave out `@stripe/stripe-js` if you only use the server part. Nuxt 3.21 and Node.js 22.19 are still the minimum.
+
+The names of the package, the config key `stripe`, the environment variables, `useServerStripe(event)`, `useClientStripe()` and `#stripe/server` stay the same. If you only use those, you are probably done.
 
 **Check these first:**
 
@@ -29,13 +31,13 @@ Leave out `@stripe/stripe-js` if you only use the server part. The names of the 
 
    `stripeAccount` in `stripe.server.options` stops the build with `NUXT_STRIPE_B007`: every request would run on that account.
 
-3. **The old option name `key` stops the build** with `NUXT_STRIPE_B005`. Version 3 ignored it. Use `secretKey` and `publishableKey`.
+3. **Wrong keys stop the build or the server:**
+   - The old option name `key`, which version 3 ignored (`NUXT_STRIPE_B005`). Use `secretKey` and `publishableKey`.
+   - A `publishableKey` that is not a plain `pk_...` key, for example with quotes or spaces.
+   - A publishable key or a webhook secret as `secretKey`. From an environment variable, this does not stop the server, but `useServerStripe()` throws.
+   - A secret key anywhere in `runtimeConfig.public`. It was sent to every visitor, so roll it.
 
-4. **Keys in the wrong place stop the build or the server.** A publishable key (`pk_...`) or a webhook secret (`whsec_...`) as `secretKey` stops the build: Stripe rejected every request made with it before. A secret key anywhere in `runtimeConfig.public` stops the build or the server, not only one in `runtimeConfig.public.stripe`. If this happens to you, the key was sent to every visitor: roll it.
-
-5. **`publishableKey` must be a publishable key** (`pk_...`), without quotes or spaces. Anything else stops the build or the server.
-
-6. **`host` and `apiKey` in the options of a single request are refused.** Set another host in `stripe.server.options.host`.
+4. **`host` and `apiKey` in the options of a single request are refused.** Set another host in `stripe.server.options.host`. For the key of another Stripe account, create a client with `new Stripe(key)`, see [Own keys per tenant](./docs/recipes/tenant-keys.md).
 
 **The rest, if you use it:**
 
@@ -53,7 +55,14 @@ Leave out `@stripe/stripe-js` if you only use the server part. The names of the 
 | Tests compare error texts | The texts are new. Compare the `code`, see [Errors](./docs/errors.md) |
 | TypeScript with `moduleResolution: node` (`node10`) | Use `bundler` or `nodenext`. A Nuxt app does that already |
 
-**Now part of the module,** so you may be able to delete code of your own: [webhooks](./docs/webhooks.md) with signature check and typed events, [`useStripeElements`](./docs/payment-element.md) for the payment form, `status`, `error` and `retry()` of [`useClientStripe`](./docs/client.md), helpers for [Connect](./docs/connect.md), and [tools for tests](./docs/testing.md).
+**New in 4.0,** so you may be able to delete code of your own:
+
+- [Webhooks](./docs/webhooks.md) with signature check and typed events
+- [`useStripeElements`](./docs/payment-element.md) for the payment form
+- `status`, `error` and `retry()` in [`useClientStripe`](./docs/client.md)
+- Helpers for [Connect](./docs/connect.md)
+- A [DevTools panel](./docs/devtools.md) and [tools for tests](./docs/testing.md)
+- Experimental support for [Nuxt 5](./docs/supported-versions.md#nuxt-5)
 
 ## From `@unlok-co/nuxt-stripe`
 

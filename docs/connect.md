@@ -67,7 +67,7 @@ Pick the parameters of a Stripe call by name. Never pass the query or the body o
 
 Outside of a request, for example in a task or a queue, use `createServerStripe({ stripeAccount })`. Call it inside of a function: at the top level of a file, the server is not ready yet.
 
-A client that you create with `new Stripe()` has none of these checks. Organization keys (`sk_org_…`) together with `stripeAccount` are not supported.
+A client that you create with `new Stripe()` has none of these checks. You only need one when each business gives you [its own Stripe key](./recipes/tenant-keys.md). Organization keys (`sk_org_…`) together with `stripeAccount` are not supported.
 
 ## Onboarding
 
