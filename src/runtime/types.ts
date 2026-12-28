@@ -23,6 +23,11 @@ import type { NuxtStripeError, StripeErrorCode } from './errors'
 // test/types/exports.test-d.ts and test/fixtures/basic/server/utils/typed.ts guard this.
 export type { Stripe as ServerStripe }
 
+// ---- Errors of this module
+
+// Only as types, the package entry is the Nuxt module. Apps compare `error.code`, not `instanceof`
+export type { NuxtStripeError, StripeErrorCode }
+
 // ---- Request event
 
 /**

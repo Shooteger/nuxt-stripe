@@ -85,4 +85,4 @@ export function isLive(account: ServerStripe.Account): boolean {
 }
 ```
 
-`ServerStripe` is the class of the `stripe` package, as a type. `Stripe`, `StripeElements`, `StripeElement` and `StripePaymentElement` are the types of `@stripe/stripe-js`.
+`ServerStripe` is the class of the `stripe` package, as a type. `Stripe`, `StripeConstructorOptions`, `StripeElements`, `StripeElement`, `StripePaymentElement`, `StripeError` and `Appearance` are the types of `@stripe/stripe-js`. `NuxtStripeError` and `StripeErrorCode` belong to the [errors of this module](./errors.md). They are only types: compare `error.code`, not `instanceof`.

@@ -3,4 +3,12 @@
 export type * from './runtime/types'
 
 // Client-side types
-export type { Stripe, StripeConstructorOptions, StripeElements, StripeElement, StripePaymentElement } from '@stripe/stripe-js'
+export type {
+  Appearance,
+  Stripe,
+  StripeConstructorOptions,
+  StripeElement,
+  StripeElements,
+  StripeError,
+  StripePaymentElement,
+} from '@stripe/stripe-js'

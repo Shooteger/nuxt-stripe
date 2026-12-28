@@ -32,6 +32,24 @@ All components that use the same key and options share one instance and load it 
 
 `error.message` is a text for developers. Show `classifyStripeError(error).message` to your visitors.
 
+### Report a loading error
+
+`loadStripe()` never rejects, so there is nothing to catch. Watch `error` instead. `error.cause` is the original error:
+
+```ts
+// file: app/composables/useStripeErrorReport.ts
+import type { NuxtStripeError } from '@shooteger/nuxt-stripe'
+
+export function useStripeErrorReport(report: (error: NuxtStripeError) => void) {
+  const { error } = useClientStripe()
+  watch(error, (value) => {
+    if (value) report(value)
+  }, { immediate: true })
+}
+```
+
+Call it in `setup`, for example with `error => Sentry.captureException(error)`. Sentry adds the `cause` by itself.
+
 ## When it loads
 
 | `stripe.client.load` | |
