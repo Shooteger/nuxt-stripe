@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://github.com/Shooteger/nuxt-stripe/security/advisories/new
+    about: Please report it privately, not as an issue
+  - name: Question about Stripe itself
+    url: https://support.stripe.com
+    about: Your account, payouts, or how Stripe works

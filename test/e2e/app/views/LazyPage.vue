@@ -1,0 +1,9 @@
+<template>
+  <main>
+    <h1>/lazy</h1>
+    <LazyStripeStatus
+      name="first"
+      hydrate-on-interaction="click"
+    />
+  </main>
+</template>

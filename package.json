@@ -18,6 +18,7 @@
     "nuxt",
     "nuxt3",
     "nuxt4",
+    "nuxt5",
     "nuxt-module",
     "stripe",
     "stripe-js",
@@ -37,39 +38,45 @@
     ".": {
       "types": "./dist/types.d.mts",
       "import": "./dist/module.mjs"
-    }
+    },
+    "./test-utils": {
+      "types": "./dist/test-utils/index.d.mts",
+      "import": "./dist/test-utils/index.mjs"
+    },
+    "./package.json": "./package.json"
   },
   "main": "./dist/module.mjs",
-  "typesVersions": {
-    "*": {
-      ".": [
-        "./dist/types.d.mts"
-      ]
-    }
-  },
   "files": [
-    "dist"
+    "dist",
+    "skills",
+    "llms.txt"
   ],
   "packageManager": "pnpm@11.23.0",
   "scripts": {
     "prepack": "nuxt-module-build prepare && nuxt-module-build build",
     "dev": "pnpm run dev:prepare && nuxi dev playground",
     "dev:build": "nuxi build playground",
-    "dev:prepare": "nuxt-module-build build --stub && nuxt-module-build prepare && nuxi prepare playground && nuxi prepare test/fixtures/basic",
-    "release": "pnpm run lint && pnpm run test && pnpm run test:types && pnpm run prepack && changelogen --release && pnpm publish && git push --follow-tags",
+    "dev:prepare": "nuxt-module-build build --stub && nuxt-module-build prepare && nuxi prepare playground && nuxi prepare test/fixtures/basic && nuxi prepare test/fixtures/server-routes",
+    "release": "node scripts/release.mjs",
+    "release:prepare": "node scripts/release.mjs --prepare",
     "lint": "eslint .",
+    "check:package": "publint --strict",
+    "check:docs": "node scripts/check-docs.mjs",
     "test": "pnpm run dev:prepare && nuxt-module-build build && vitest run",
+    "test:e2e": "pnpm run dev:prepare && nuxt-module-build build && playwright test -c test/e2e/playwright.config.ts",
+    "test:matrix": "node scripts/matrix.mjs",
     "test:watch": "pnpm run dev:prepare && nuxt-module-build build && vitest watch",
-    "test:types": "pnpm run dev:prepare && nuxt-module-build build && vue-tsc --noEmit && vue-tsc --noEmit -p test/tsconfig.json && nuxi typecheck playground && nuxi typecheck test/fixtures/basic"
+    "test:types": "pnpm run dev:prepare && nuxt-module-build build && vue-tsc --noEmit && vue-tsc --noEmit -p test/tsconfig.json && vue-tsc --noEmit -p test/e2e/tsconfig.json && nuxi typecheck playground && nuxi typecheck test/fixtures/basic && nuxi typecheck test/fixtures/server-routes && pnpm run check:docs"
   },
   "dependencies": {
-    "@nuxt/kit": "^4.0.0",
-    "defu": "^6.1.7"
+    "@nuxt/kit": "^4.7.0",
+    "defu": "^6.1.7",
+    "strip-literal": "^4.0.0"
   },
   "peerDependencies": {
-    "@stripe/stripe-js": ">=5.0.0",
-    "nuxt": ">=3.21.0 <5",
-    "stripe": ">=17.0.0"
+    "@stripe/stripe-js": ">=9.0.0",
+    "nuxt": "^3.21.0 || ^4.0.0 || ^5.0.0-0",
+    "stripe": ">=20.0.0"
   },
   "peerDependenciesMeta": {
     "@stripe/stripe-js": {
@@ -82,13 +89,23 @@
     "@nuxt/module-builder": "^1.0.4",
     "@nuxt/schema": "^4.7.1",
     "@nuxt/test-utils": "^4.5.0",
+    "@playwright/test": "^1.66.1",
     "@stripe/stripe-js": "^10.5.0",
+    "@supabase/supabase-js": "^2.120.1",
     "@types/node": "^24.19.5",
+    "@types/pg": "^8.23.1",
     "@vue/test-utils": "^2.6.0",
     "changelogen": "^0.6.2",
     "eslint": "^10.17.0",
+    "h3": "^1.15.11",
     "happy-dom": "^21.0.4",
+    "ioredis": "^6.2.0",
     "nuxt": "^4.7.1",
+    "nuxt-csurf": "^1.6.6",
+    "nuxt-security": "^2.7.0",
+    "pg": "^8.23.1",
+    "publint": "^0.3.25",
+    "redis": "^6.4.0",
     "stripe": "^23.3.0",
     "typescript": "~6.0.3",
     "vitest": "^5.1.2",

@@ -1,0 +1,40 @@
+# @shooteger/nuxt-stripe
+
+> Nuxt module for Stripe: a typed client on the server, Stripe.js in the browser, webhooks, Connect and test tools. Version 4, for Nuxt 3.21 and newer, 4 and 5 (experimental).
+
+Read the skill first. It is part of the package, fits the installed version, and has the rules, one recipe per task and all error codes.
+
+## In the installed package
+
+- [Skill](node_modules/@shooteger/nuxt-stripe/skills/nuxt-stripe/SKILL.md): rules, recipes and error codes
+- [Types](node_modules/@shooteger/nuxt-stripe/dist/runtime/types.d.ts): options and results of all functions
+- [Module options](node_modules/@shooteger/nuxt-stripe/dist/module.d.mts): everything under `stripe` in `nuxt.config.ts`
+- [Test tools](node_modules/@shooteger/nuxt-stripe/dist/test-utils/index.d.mts): `@shooteger/nuxt-stripe/test-utils`
+
+## Docs
+
+- [Install](https://github.com/Shooteger/nuxt-stripe/blob/main/README.md): package, keys, list of all pages
+- [First payment](https://github.com/Shooteger/nuxt-stripe/blob/main/docs/getting-started.md): Checkout and webhook
+- [Checkout](https://github.com/Shooteger/nuxt-stripe/blob/main/docs/checkout.md): orders, payment page of Stripe, embedded page
+- [Subscriptions](https://github.com/Shooteger/nuxt-stripe/blob/main/docs/subscriptions.md): Checkout, access, customer portal
+- [Payment Element](https://github.com/Shooteger/nuxt-stripe/blob/main/docs/payment-element.md): `useStripeElements`, confirm, return page
+- [Webhooks](https://github.com/Shooteger/nuxt-stripe/blob/main/docs/webhooks.md): `defineStripeWebhook`, secrets, event store, thin events
+- [Connect](https://github.com/Shooteger/nuxt-stripe/blob/main/docs/connect.md): requests on connected accounts, onboarding, account state, embedded components
+- [Stripe.js in the browser](https://github.com/Shooteger/nuxt-stripe/blob/main/docs/client.md): `useClientStripe`, loading, consent
+- [Testing](https://github.com/Shooteger/nuxt-stripe/blob/main/docs/testing.md): local Stripe server, signed events, Playwright
+- [Security](https://github.com/Shooteger/nuxt-stripe/blob/main/docs/security.md): Content Security Policy, nuxt-security, nuxt-csurf
+- [Hooks](https://github.com/Shooteger/nuxt-stripe/blob/main/docs/hooks.md): monitoring
+- [DevTools](https://github.com/Shooteger/nuxt-stripe/blob/main/docs/devtools.md): panel, terminal, MCP tools
+- [Errors](https://github.com/Shooteger/nuxt-stripe/blob/main/docs/errors.md): `classifyStripeError` and all codes
+- [Configuration](https://github.com/Shooteger/nuxt-stripe/blob/main/docs/configuration.md): options, environment variables, types
+- [Supported versions](https://github.com/Shooteger/nuxt-stripe/blob/main/docs/supported-versions.md): Nuxt, Nitro, Node.js, Stripe packages
+
+## Recipes
+
+- [Event store with Postgres or Supabase](https://github.com/Shooteger/nuxt-stripe/blob/main/docs/recipes/event-store-postgres.md)
+- [Event store with Redis](https://github.com/Shooteger/nuxt-stripe/blob/main/docs/recipes/event-store-redis.md)
+- [Own Stripe keys per tenant](https://github.com/Shooteger/nuxt-stripe/blob/main/docs/recipes/tenant-keys.md)
+
+## Update
+
+- [Migration](https://github.com/Shooteger/nuxt-stripe/blob/main/MIGRATION.md): from 3.x, older versions and `@unlok-co/nuxt-stripe`

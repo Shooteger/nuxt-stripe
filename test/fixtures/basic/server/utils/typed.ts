@@ -2,6 +2,8 @@
 // Mirrors how apps use the exported types: ServerStripe as instance type *and* as namespace.
 import type { H3Event } from 'h3'
 import type { ServerStripe } from '@shooteger/nuxt-stripe'
+import { useServerHooks } from 'nuxt/server'
+import type { StripeWebhookHandlers } from '#stripe/server'
 
 export function accountIsLive(account: ServerStripe.Account): boolean {
   return account.charges_enabled && account.payouts_enabled
@@ -25,6 +27,36 @@ export function fromForeignEvent(event: { context: { tenant?: string }, req: Req
   return useServerStripe(event)
 }
 
-export function cachedOnContext(event: H3Event): ServerStripe | undefined {
-  return event.context._stripe
+// The hooks of the module are typed for Nitro 2 and for `useServerHooks()` of Nuxt
+export const typedHooks = defineNitroPlugin((nitro) => {
+  nitro.hooks.hook('stripe:webhook:error', ({ outcome, code, account }) => {
+    const text: string = `${outcome} ${code} ${account}`
+    console.error(text)
+  })
+  // @ts-expect-error the payload has no such field
+  nitro.hooks.hook('stripe:request', ({ secret }) => secret)
+  useServerHooks().hook('stripe:client', ({ stripeAccount }) => void stripeAccount?.length)
+})
+
+// A handler in its own file can pass the event on to helpers of the app
+export const onAccountUpdated: StripeWebhookHandlers['account.updated'] = (stripeEvent, { event }) =>
+  listPayoutTransactions(event, stripeEvent.data.object.id)
+
+export const webhook = defineStripeWebhook({
+  secrets: ['connect'],
+  on: {
+    'account.updated': onAccountUpdated,
+    // @ts-expect-error a thin event has no `data.object`
+    'v2.core.account.updated': stripeEvent => stripeEvent.data.object,
+    // @ts-expect-error a misspelled event name
+    'acount.updated': () => {},
+  },
+})
+
+export function scoped(event: H3Event, account: string | undefined): ServerStripe {
+  // @ts-expect-error an account that may be missing must not end up as the platform account
+  void (() => useServerStripe(event, { stripeAccount: account }))
+  // @ts-expect-error `undefined` is not the same as no argument
+  void (() => createServerStripe(undefined))
+  return useServerStripe(event, { stripeAccount: account ?? 'acct_1' })
 }

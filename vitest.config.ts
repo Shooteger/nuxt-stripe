@@ -15,9 +15,11 @@ export default defineConfig({
       },
       // Plain Node unit tests (server runtime with mocked Nitro, module setup via loadNuxt)
       {
+        // Nitro replaces it. A production build is tested with a real one (test/devtools/dev.test.ts)
+        define: { 'import.meta.dev': 'true' },
         test: {
           name: 'unit',
-          include: ['test/unit/**/*.test.ts'],
+          include: ['test/{unit,recipes,devtools}/**/*.test.ts'],
           environment: 'node',
         },
       },

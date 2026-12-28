@@ -1,0 +1,93 @@
+# Publishes an existing version tag to npm with trusted publishing (OIDC, no npm token) and
+# provenance.
+#
+# Only needed for a package with provenance. `pnpm release` does a whole release from the local
+# machine, without this workflow. For a version that is already on npm this workflow stops before it
+# publishes anything, so the two cannot collide.
+#
+# Only started by hand. It never bumps a version, writes a changelog or creates a tag:
+#   1. locally: `pnpm release:prepare` (checks, version, changelog, tag, push, no publish)
+#   2. here: run the workflow with that tag
+#   3. locally: `pnpm release` sees that the version is on npm and only adds the release on GitHub
+#
+# Needs a trusted publisher in the npm settings of the package: this repository, the workflow file
+# `release.yml` and the environment `npm`.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing git tag to publish, e.g. v3.1.0
+        required: true
+        type: string
+      dist-tag:
+        description: npm dist-tag
+        required: true
+        default: latest
+        type: choice
+        options: [latest, next, legacy]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Check tag and version
+        env:
+          TAG: ${{ inputs.tag }}
+          DIST_TAG: ${{ inputs.dist-tag }}
+        run: node scripts/check-release.mjs
+      - uses: pnpm/action-setup@v6
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run dev:prepare
+      - run: pnpm run lint
+      - run: pnpm run test
+      - run: pnpm run test:types
+      - run: pnpm exec playwright install --with-deps --only-shell chromium
+      - run: pnpm run test:e2e
+      # `prepack` builds the module. The matrix runs on this file, and exactly this file is published
+      - run: pnpm pack --pack-destination package
+      - run: pnpm run test:matrix nuxt-3.21.0 nuxt-3 nuxt-4 nuxt-4-without-stripe-js nuxt-4-nitro-3 --tarball package/*.tgz
+      - uses: actions/upload-artifact@v6
+        with:
+          name: package
+          path: package/*.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  # Can request the npm token, so it runs no code of this repository or its dependencies
+  publish:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: npm
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: package
+          path: package
+      - run: npm publish ./package/*.tgz --ignore-scripts --provenance --access public --tag "$DIST_TAG"
+        env:
+          DIST_TAG: ${{ inputs.dist-tag }}

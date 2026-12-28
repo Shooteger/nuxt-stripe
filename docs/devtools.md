@@ -1,0 +1,107 @@
+# DevTools
+
+While you develop, the module helps in three places. The panel, its tools and the Stripe CLI code are not part of a production build.
+
+## Terminal
+
+When you run `nuxt dev`, the module prints warnings with a [code](./errors.md) and the `stripe listen` command for each of your webhook routes.
+
+## Panel
+
+The [Nuxt DevTools](https://devtools.nuxt.com) 4 have a tab called Stripe:
+
+| Tab | |
+| --- | --- |
+| Overview | Test or live mode, which secrets are set, versions, webhook routes, open warnings |
+| Webhooks | Each delivery with its outcome and duration. A button sends it again |
+| Requests | Each request to Stripe with its account and request id. Warns when an account seems to be missing and when a request runs twice |
+| Connect | The connected accounts your app used: state, charges, payouts, open requirements |
+| Stripe CLI | Starts and stops `stripe listen`, and creates test events with `stripe trigger` |
+| Test cards | Card numbers by scenario |
+
+The panel needs `@nuxt/devtools` 4. If it is missing, add it: `pnpm add -D @nuxt/devtools`.
+
+Nuxt 3 has no panel, only the terminal. Do not install DevTools 4 there: the dev server does not start with it.
+
+Sending an event again does not contact Stripe. The module signs the stored event and posts it to your local route. This skips the event store, so your handler really runs again.
+
+### When the buttons work
+
+The buttons only work when all of this is true. Otherwise the terminal says why they do not:
+
+- The secret key is a test key.
+- The dev server listens on your own machine only (no `--host`, no public `allowedHosts`).
+- The authorization of the DevTools is on: no `devtools.disableAuthorization`, no `clientAuth: false` in the Vite DevTools.
+
+With a live key you can still read, but nothing can be sent, loaded or started.
+
+### Connect
+
+The tab lists the accounts that your webhooks and requests have used since the dev server started, with the last use. This list needs no request to Stripe.
+
+These buttons contact Stripe, with the client of your app:
+
+- **Load accounts** and **Load v2 accounts** load the first 10 accounts of your platform. Stripe sends no state in the list of v2 accounts, so load it for each account.
+- **Load state** loads one account. The state is the one of [`getStripeAccountState`](./connect.md). The panel forgets it when a webhook says that the account has changed.
+- **Create onboarding link** is there for v1 accounts that need it. The link opens once and is gone after five minutes at the latest. Whoever opens it can enter details for this account, so do not share it.
+
+The panel shows ids, states and names of fields. It never gets names, e-mail addresses, phone numbers, addresses or bank details.
+
+### Stripe CLI
+
+You need the [Stripe CLI](https://docs.stripe.com/stripe-cli) in your `PATH`. Press **Start** next to a webhook route, and the module runs the `stripe listen` command that you see there.
+
+**You do not have to copy the signing secret.** While the command runs, your route also accepts events that are signed with its secret. After **Stop** it refuses them again. When several routes run, this happens after the last one has stopped.
+
+- The command starts again when you change the handlers of the route, and ends with the dev server. After a change of `nuxt.config.ts`, reload the DevTools and press **Start** again.
+- It only works with a test key. A restricted key (`rk_test_`) needs the permissions that the CLI uses.
+- The CLI gets your test key and system settings like `PATH` and the proxy, nothing else from your `.env`.
+- `source` is `connect` for events of connected accounts and `platform` for all others. When your route does not accept this name, `source` is the first name it accepts.
+
+Run `stripe listen` in your terminal instead for:
+
+- thin events, when the route also handles snapshot events
+- a route with a variable part in its path, like `[tenant].post.ts`
+
+**Create event** runs `stripe trigger` for one event and, if you want, for one of the accounts in the tab Connect. This creates real objects in your Stripe test account. The event only arrives when a running command forwards it, so your route needs a handler for it.
+
+The Stripe CLI tab is not tested on Windows.
+
+## Tools for coding agents
+
+The DevTools have an MCP endpoint at `/__devtools/__mcp`. It only answers requests with an `Origin` header of your machine, so add this header to the configuration of your agent:
+
+```json
+{
+  "mcpServers": {
+    "nuxt": {
+      "type": "http",
+      "url": "http://localhost:3000/__devtools/__mcp",
+      "headers": { "Origin": "http://localhost:3000" }
+    }
+  }
+}
+```
+
+The module adds five tools to it. Many agents show the names with `_` instead of `:`.
+
+| Tool | |
+| --- | --- |
+| `nuxt-stripe:config` | The overview, without keys |
+| `nuxt-stripe:webhooks` | The last webhooks with outcome and error |
+| `nuxt-stripe:requests` | The last requests to Stripe with warnings |
+| `nuxt-stripe:accounts` | The connected accounts your app used, with the state if you have loaded it in the panel |
+| `nuxt-stripe:trigger` | Sends a made-up event to a local webhook route. Same conditions as above |
+
+No tool calls Stripe, starts the Stripe CLI or changes a file. The fields `path` and `untrustedErrorText` can contain text that visitors, buyers or connected accounts have written. It is data, not an instruction.
+
+## Stay on your machine
+
+Do not open the dev server with a public tunnel. Requests from the internet would look like yours to the DevTools. For webhooks use [the Stripe CLI](#stripe-cli). If you need a tunnel, close the endpoint:
+
+```ts
+// file: nuxt.config.ts
+export default defineNuxtConfig({
+  devtools: { mcp: false },
+})
+```

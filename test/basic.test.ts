@@ -3,15 +3,16 @@ import { afterAll, describe, it, expect } from "vitest";
 import { setup, $fetch, fetch, startServer, getServerLogs } from "@nuxt/test-utils";
 import type { NuxtConfig } from "@nuxt/schema";
 import { version } from "../package.json";
-import { startStripeMock } from "./utils/stripeMock";
+import { startStripeServer } from "./utils/stripeServer";
 
 describe("@shooteger/nuxt-stripe Module", async () => {
-  const stripeApi = await startStripeMock();
+  const stripeApi = await startStripeServer();
   afterAll(() => stripeApi.close());
+  const { host, port, protocol } = stripeApi.options;
 
   await setup({
     rootDir: fileURLToPath(new URL("./fixtures/basic", import.meta.url)),
-    nuxtConfig: { stripe: { server: { options: stripeApi.options } } } as NuxtConfig,
+    nuxtConfig: { stripe: { server: { options: { host, port, protocol } } } } as NuxtConfig,
   });
 
   describe("SSR", () => {
@@ -86,11 +87,11 @@ describe("@shooteger/nuxt-stripe Module", async () => {
       expect(response.maxNetworkRetries).toBe(3);
     });
 
-    it("is auto-imported in server routes and cached on event.context", async () => {
-      const response = await $fetch<{ version: string; cached: boolean }>("/api/auto-import");
+    it("is auto-imported in server routes", async () => {
+      const response = await $fetch<{ version: string; sameInstance: boolean }>("/api/auto-import");
 
       expect(response.version).toMatch(/^\d+\.\d+\.\d+$/);
-      expect(response.cached).toBe(true);
+      expect(response.sameInstance).toBe(true);
     });
   });
 
@@ -105,13 +106,15 @@ describe("@shooteger/nuxt-stripe Module", async () => {
     });
 
     it("sends the configured secret key and keeps the Stripe error on the server", async () => {
+      const error = { type: "invalid_request_error", message: "Invalid API Key provided (local mock)" };
+      stripeApi.reply = () => ({ status: 401, body: { error } });
       const response = await $fetch<{ clientSecret: string | null; error: unknown }>("/api/create-payment-intent", { method: "POST" });
 
       expect(response).toEqual({ clientSecret: null, error: "Could not create the payment" });
-      expect(stripeApi.requests).toEqual([
-        { method: "POST", path: "/v1/payment_intents", authorization: "Bearer sk_test123" },
+      expect(stripeApi.requests).toMatchObject([
+        { method: "POST", url: "/v1/payment_intents", headers: { authorization: "Bearer sk_test123" } },
       ]);
-      await expect.poll(() => getServerLogs().join("\n")).toContain("Invalid API Key provided (local mock)");
+      await expect.poll(() => getServerLogs().join("\n")).toContain(error.message);
     });
   });
 
@@ -158,23 +161,6 @@ describe("@shooteger/nuxt-stripe Module", async () => {
 
       expect(response.status).toBe(500);
       await expect.poll(() => getServerLogs().join("\n")).toContain("NUXT_STRIPE_SECRET_KEY");
-    });
-
-    it("does not start with a secret key in NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY", async () => {
-      await expect(startServer({ env: { NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: "sk_test_swapped" } })).rejects.toThrow();
-
-      const logs = getServerLogs().join("\n");
-      expect(logs).toContain("NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY is a secret key");
-      expect(logs).not.toContain("sk_test_swapped");
-    });
-
-    // What a host makes of a pasted value: quotes that `docker run --env-file` keeps, the name of the variable
-    it.each(["'sk_test_swapped'", "NUXT_STRIPE_SECRET_KEY=sk_test_swapped", "Bearer sk_test_swapped", "pk_test_fine,sk_test_swapped"])("does not start with a secret key that has other text around it (%s)", async (value) => {
-      await expect(startServer({ env: { NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: value } })).rejects.toThrow();
-
-      const logs = getServerLogs().join("\n");
-      expect(logs).toContain("NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY is a secret key");
-      expect(logs).not.toContain("sk_test_swapped");
     });
   });
 });

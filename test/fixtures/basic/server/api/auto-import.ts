@@ -6,6 +6,6 @@ export default defineEventHandler((event) => {
 
   return {
     version: stripe.VERSION,
-    cached: event.context._stripe === stripe,
+    sameInstance: useServerStripe(event) === stripe,
   }
 })
