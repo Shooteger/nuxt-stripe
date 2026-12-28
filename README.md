@@ -46,16 +46,26 @@ A brand new Stripe version? It is not blocked, you just see a warning that we ha
 
 ## Features
 
-- Typed Stripe client on the server, Stripe.js in the browser
-- Webhooks with signature check, typed events and protection against duplicates
-- Payment Element with `useStripeElements`
-- Stripe Connect: requests bound to one account, onboarding, account state
-- Stops the build or the server when a secret key would reach the browser
-- Nuxt DevTools panel (DevTools 4) and test tools that need no Stripe account
+- **Server:** typed Stripe client, one line in every route
+- **Webhooks:** checked signature, typed events, protection against duplicates
+- **Payment form:** Payment Element with `useStripeElements`, with 3D Secure, wallets and dark mode
+- **Connect:** onboarding, account state, embedded components, and no request on the wrong account
+- **Subscriptions and Checkout:** ready to copy examples
+- **Safe keys:** the build stops when a secret key would reach the browser
+- **Clear errors:** a text you can show to the buyer, and a code for every mistake
+- **DevTools:** see webhooks and requests, send events again, start the Stripe CLI with one click, check connected accounts
+- **Coding agents:** MCP tools, a skill and `llms.txt`
+- **Tests:** payments and webhooks without a Stripe account
+- **Monitoring:** hooks for every request and webhook
+- **Security modules:** works with `nuxt-security` and `nuxt-csurf`
+- **Everywhere:** Nuxt 3, 4 and 5 (experimental), Node.js and Cloudflare Workers
 
-## Migration
+## Upgrade
 
-From v3, older versions or `@unlok-co/nuxt-stripe`: [MIGRATION.md](./MIGRATION.md). What is new: [changelog](./CHANGELOG.md).
+| Coming from an older version? | |
+| --- | --- |
+| [MIGRATION](./MIGRATION.md) | Step by step from v3, v2 or v1 |
+| [CHANGELOG](./CHANGELOG.md) | What is new in each version |
 
 ## Documents
 
@@ -81,15 +91,15 @@ From v3, older versions or `@unlok-co/nuxt-stripe`: [MIGRATION.md](./MIGRATION.m
 
 Recipes: event store with [Postgres or Supabase](./docs/recipes/event-store-postgres.md) or [Redis](./docs/recipes/event-store-redis.md), [own Stripe keys per tenant](./docs/recipes/tenant-keys.md).
 
-For coding agents: [SKILL.md](./skills/nuxt-stripe/SKILL.md) is part of the package, [llms.txt](./llms.txt) lists all pages.
+For coding agents: [SKILL](./skills/nuxt-stripe/SKILL.md) is part of the package, [llms.txt](./llms.txt) lists all pages.
 
 ## Contribute
 
-Pull requests are welcome, see [CONTRIBUTING.md](./CONTRIBUTING.md). The [playground](./playground) needs no Stripe account. Found a security problem? See [SECURITY.md](./SECURITY.md).
+Pull requests are welcome, see [CONTRIBUTING](./CONTRIBUTING.md). The [playground](./playground) needs no Stripe account. Found a security problem? See [SECURITY](./SECURITY.md).
 
 ## License
 
-[MIT](./LICENCE). Started as a fork of [`@unlok-co/nuxt-stripe`](https://www.npmjs.com/package/@unlok-co/nuxt-stripe) by [`flozero`](https://github.com/flozero/nuxt-stripe), now independent. Not a product of Stripe.
+[MIT](./LICENCE)
 
 <!-- Badges -->
 

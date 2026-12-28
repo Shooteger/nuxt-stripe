@@ -3,7 +3,7 @@
 Pull requests are welcome. I maintain this module alone, so I review and merge them myself, and it can take a few days.
 
 - **Bug:** open an [issue](https://github.com/Shooteger/nuxt-stripe/issues), or send a pull request with the fix.
-- **Security problem:** please report it privately, see [SECURITY.md](./SECURITY.md).
+- **Security problem:** please report it privately, see [SECURITY](./SECURITY.md).
 - **New feature or breaking change:** open an issue first, so you do no work that I cannot merge.
 
 ## Pull requests
@@ -21,4 +21,4 @@ Pull requests are welcome. I maintain this module alone, so I review and merge t
 
 5. Write the commits like `fix: …`, `feat: …` or `docs: …` ([Conventional Commits](https://www.conventionalcommits.org)).
 
-Do not change the version or `CHANGELOG.md`, I do that with the release. Never put a real Stripe key into code, tests or issues.
+Do not change the version or the CHANGELOG, I do that with the release. Never put a real Stripe key into code, tests or issues.
