@@ -32,6 +32,7 @@ interface RouteRules {
 
 const STRIPE_SOURCES = {
   'script-src': ['https://js.stripe.com', 'https://*.js.stripe.com'],
+  'script-src-elem': ['https://js.stripe.com', 'https://*.js.stripe.com'],
   'frame-src': ['https://js.stripe.com', 'https://*.js.stripe.com', 'https://hooks.stripe.com'],
   'connect-src': ['https://api.stripe.com'],
   'img-src': ['https://*.stripe.com'],
@@ -89,8 +90,9 @@ function stripeDirectives(policy: Policy): Record<string, string[]> {
   }
   const directives: Record<string, string[]> = {}
   for (const [name, stripeSources] of Object.entries(STRIPE_SOURCES)) {
-    // Without any of them the browser allows everything, and a new directive would block other hosts
-    const sources = read(name) ?? (name === 'frame-src' ? read('child-src') : undefined) ?? read('default-src')
+    // Without any of them the browser allows everything, and a new directive would block other hosts.
+    // `script-src-elem` falls back to `script-src`, which has the sources of Stripe
+    const sources = name === 'script-src-elem' ? read(name) : read(name) ?? (name === 'frame-src' ? read('child-src') : undefined) ?? read('default-src')
     const missing = stripeSources.filter(source => !sources?.includes(source))
     if (sources && missing.length) directives[name] = [...sources.filter(source => source !== '\'none\''), ...missing]
   }

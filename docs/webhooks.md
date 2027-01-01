@@ -172,6 +172,8 @@ interface StripeEventStore {
 }
 ```
 
+`event` has the `key` and the `token` of the delivery, and `id`, `type`, `account`, `source` and `livemode` of the event. `event.payload` is the whole event as JSON text, for a store that also keeps a log. It can contain data of your customers.
+
 A key-value storage without an atomic "set if missing" (such as `useStorage()` of Nitro) is not enough.
 
 ## Order of events

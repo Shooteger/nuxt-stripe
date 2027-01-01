@@ -50,9 +50,9 @@ async function toAnswer(response: Response): Promise<Answer> {
   return { status: response.status, headers: response.headers, body: await response.json() }
 }
 
-async function sendToNuxt(options: Options, init: RequestInit): Promise<Response> {
+async function sendToNuxt(options: Options, init: RequestInit, path = '/hook'): Promise<Response> {
   const handler = nuxt.defineStripeWebhook(options as never) as (event: object) => Promise<Response>
-  return handler({ req: new Request('http://127.0.0.1/hook', init), context: {} })
+  return handler({ req: new Request(`http://127.0.0.1${path}`, init), context: {} })
 }
 
 const variants = [
@@ -73,9 +73,9 @@ const variants = [
   {
     variant: 'nitropack/runtime',
     retryLater: nitro2.retryLater,
-    async send(options: Options, init: RequestInit): Promise<Response> {
+    async send(options: Options, init: RequestInit, path = '/hook'): Promise<Response> {
       route = nitro2.defineStripeWebhook(options as never)
-      return fetch(h3Url, init)
+      return fetch(new URL(path, h3Url), init)
     },
     // Not `fetch`: it reports the closed connection instead of the answer
     async sendChunks(options: Options, headers: Record<string, string>, chunks: Iterator<Uint8Array>): Promise<Answer> {
@@ -145,13 +145,13 @@ describe.each(variants)('defineStripeWebhook ($variant)', ({ send, sendChunks, r
     vi.restoreAllMocks()
   })
 
-  async function post(options: Options, body: Body, headers: Record<string, string> = {}): Promise<Answer> {
-    return toAnswer(await send(options, { method: 'POST', body, headers, duplex: 'half' } as RequestInit))
+  async function post(options: Options, body: Body, headers: Record<string, string> = {}, path?: string): Promise<Answer> {
+    return toAnswer(await send(options, { method: 'POST', body, headers, duplex: 'half' } as RequestInit, path))
   }
 
-  function deliver(options: Options, event: object | string = snapshotEvent(), { secret = PLATFORM, timestamp }: { secret?: string, timestamp?: number } = {}) {
+  function deliver(options: Options, event: object | string = snapshotEvent(), { secret = PLATFORM, timestamp, path }: { secret?: string, timestamp?: number, path?: string } = {}) {
     const body = typeof event === 'string' ? event : JSON.stringify(event)
-    return post(options, body, { 'stripe-signature': signatureHeader(body, secret, { timestamp }) })
+    return post(options, body, { 'stripe-signature': signatureHeader(body, secret, { timestamp }) }, path)
   }
 
   const outcomes = () => hooks.map(([name, { outcome }]) => [name, outcome])
@@ -162,9 +162,9 @@ describe.each(variants)('defineStripeWebhook ($variant)', ({ send, sendChunks, r
     expect(answer).toMatchObject({ status, body: { received: false, code } })
     expect(answer.body).toEqual({ received: false, code })
     expect(hooks.map(([name]) => name)).toEqual(['stripe:webhook:error', 'stripe:webhook'])
-    expect(hooks[0]![1]).toEqual({ ...nothing, outcome: 'invalid', status, duration: expect.any(Number), code, error: expect.objectContaining({ name: 'NuxtStripeError', code }) })
+    expect(hooks[0]![1]).toEqual({ ...nothing, path: '/hook', outcome: 'invalid', status, duration: expect.any(Number), code, error: expect.objectContaining({ name: 'NuxtStripeError', code }) })
     expect((hooks[0]![1] as StripeWebhookErrorHook).error).not.toHaveProperty('cause')
-    expect(hooks[1]![1]).toEqual({ ...nothing, outcome: 'invalid', status, duration: expect.any(Number) })
+    expect(hooks[1]![1]).toEqual({ ...nothing, path: '/hook', outcome: 'invalid', status, duration: expect.any(Number) })
     expect(logs()).toContain(code)
   }
 
@@ -177,7 +177,7 @@ describe.each(variants)('defineStripeWebhook ($variant)', ({ send, sendChunks, r
       expect(handler).toHaveBeenCalledTimes(1)
       expect(handler.mock.calls[0]![0]).toEqual(event)
       expect(outcomes()).toEqual([['stripe:webhook', 'handled']])
-      expect(hooks[0]![1]).toEqual({ id: event.id, type: TYPE, account: undefined, source: 'platform', livemode: false, outcome: 'handled', status: 200, duration: expect.any(Number) })
+      expect(hooks[0]![1]).toEqual({ path: '/hook', id: event.id, type: TYPE, account: undefined, source: 'platform', livemode: false, outcome: 'handled', status: 200, duration: expect.any(Number) })
       expect(logs()).toBe('')
     })
 
@@ -489,13 +489,26 @@ describe.each(variants)('defineStripeWebhook ($variant)', ({ send, sendChunks, r
       expect(await deliver(options, snapshotEvent({ account: 'acct_1' }))).toMatchObject({ status: 200 })
       expect(names()).toEqual(['claim', 'handler', 'complete'])
       const claim = calls[0]![1]
-      expect(claim).toEqual({ key: 'platform:evt_snapshot1', token: expect.stringMatching(/^[0-9a-f-]{36}$/), id: 'evt_snapshot1', type: TYPE, account: 'acct_1', source: 'platform', livemode: false })
+      expect(claim).toEqual({ key: 'platform:evt_snapshot1', token: expect.stringMatching(/^[0-9a-f-]{36}$/), id: 'evt_snapshot1', type: TYPE, account: 'acct_1', source: 'platform', livemode: false, payload: JSON.stringify(snapshotEvent({ account: 'acct_1' })) })
       expect(calls[2]![1]).toBe(claim)
 
       expect(await deliver(options)).toMatchObject({ status: 200, body: { received: true } })
       expect(outcomes().at(-1)).toEqual(['stripe:webhook', 'duplicate'])
       expect(names()).toEqual(['claim', 'handler', 'complete', 'claim'])
       expect(calls[3]![1].token).not.toBe(claim.token)
+    })
+
+    it.each([
+      ['snapshot', TYPE, snapshotEvent({ data: { object: { id: 'pi_1', description: 'Grüße 東京 🎟' } } })],
+      ['thin', 'v2.core.account[requirements].updated', thinEvent({ context: 'acct_7' })],
+    ])('gives the store the signed text of a %s event, whatever the handler does with it', async (_label, type, event) => {
+      const { store, calls } = memoryStore()
+      const json = JSON.stringify(event, null, 2)
+      await deliver({ store, on: { [type]: (received: object) => {
+        Object.assign(received, { id: 'evt_changed' })
+      } } }, json)
+
+      expect(calls.map(([name, { payload }]) => [name, payload])).toEqual([['claim', json], ['complete', json]])
     })
 
     it('has another key for each secret and format', async () => {
@@ -685,6 +698,53 @@ describe.each(variants)('defineStripeWebhook ($variant)', ({ send, sendChunks, r
     vi.setSystemTime(Date.now() + 61_000)
     await forge()
     expect(logs().split('NUXT_STRIPE_E011')).toHaveLength(3)
+  })
+
+  describe('with more than one route', () => {
+    const wrong = { secret: 'whsec_other' }
+
+    it('names the route in the hooks, without the query', async () => {
+      await deliver({ on: {} }, undefined, { path: '/api/a?token=private' })
+      await deliver({ on: {} }, undefined, { ...wrong, path: '/api/b?token=private' })
+      await deliver({ on: { [TYPE]: () => Promise.reject(new Error('down')) } }, undefined, { path: '/api/c' })
+
+      expect(hooks.map(([name, { path }]) => [name, path])).toEqual([
+        ['stripe:webhook', '/api/a'],
+        ['stripe:webhook:error', '/api/b'],
+        ['stripe:webhook', '/api/b'],
+        ['stripe:webhook:error', '/api/c'],
+        ['stripe:webhook', '/api/c'],
+      ])
+    })
+
+    it('logs the problem of each route', async () => {
+      await deliver({ on: {} }, undefined, { ...wrong, path: '/api/a?token=private' })
+      await deliver({ on: {} }, undefined, { ...wrong, path: '/api/b' })
+      await post({ on: {} }, '{}', {}, '/api/c')
+      await deliver({ on: {} }, undefined, { ...wrong, path: '/api/a' })
+      await deliver({ secrets: ['connect'], on: {} }, undefined, { path: '/api/d' })
+      await deliver({ on: {} }, snapshotEvent({ livemode: true }), { path: '/api/e' })
+      await deliver({ on: { [TYPE]: () => Promise.reject(new Error('down')) } }, undefined, { path: '/api/f' })
+
+      expect([...logs().matchAll(/(NUXT_STRIPE_E\d+):.*\broute: ([^\s)]+)\)/g)].map(([, code, path]) => [code, path]).sort()).toEqual([
+        ['NUXT_STRIPE_E010', '/api/d'],
+        ['NUXT_STRIPE_E011', '/api/a'],
+        ['NUXT_STRIPE_E011', '/api/b'],
+        ['NUXT_STRIPE_E011', '/api/c'],
+        ['NUXT_STRIPE_E013', '/api/e'],
+        ['NUXT_STRIPE_E015', '/api/f'],
+      ])
+      expect(logs()).not.toContain('private')
+    })
+
+    // `[tenant].post.ts` answers every path, so the sender chooses it
+    it('limits the lines when a sender makes up paths', async () => {
+      for (let i = 0; i < 50; i++) await deliver({ on: {} }, undefined, { ...wrong, path: `/api/${i}/${'x'.repeat(1000)}` })
+      const lines = logs().split('\n').filter(line => line.includes('NUXT_STRIPE_E011'))
+
+      expect(lines).toHaveLength(20)
+      expect(Math.max(...lines.map(line => line.length))).toBeLessThan(600)
+    })
   })
 
   it('waits for the hooks before it answers, and ignores their errors', async () => {

@@ -116,7 +116,7 @@ describe('tenants, webhooks and hooks in a built server', async () => {
     it('refuses a forged event', async () => {
       expect(await deliver(payment('acct_shop', 'order_1'), 'whsec_forged')).toEqual({ status: 400, body: { received: false, code: 'NUXT_STRIPE_E011' } })
       const log = await readLog()
-      expect(log.map(([name, { outcome, id }]) => [name, outcome, id])).toEqual([['stripe:webhook:error', 'invalid', undefined], ['stripe:webhook', 'invalid', undefined]])
+      expect(log.map(([name, { path, outcome, id }]) => [name, path, outcome, id])).toEqual([['stripe:webhook:error', '/api/webhook', 'invalid', undefined], ['stripe:webhook', '/api/webhook', 'invalid', undefined]])
     })
 
     it('answers errors of a handler without their status, text or data', async () => {
