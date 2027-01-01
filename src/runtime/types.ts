@@ -111,6 +111,8 @@ export interface StripeEventClaim {
   readonly account: string | undefined
   readonly source: string
   readonly livemode: boolean
+  /** The event as Stripe has signed it, as JSON text. It can contain customer data */
+  readonly payload: string
 }
 
 export interface StripeEventStore {
@@ -149,6 +151,8 @@ export interface StripeRequestHook {
 }
 
 export interface StripeWebhookHook {
+  /** Path of the request without the query, also when the signature is wrong. The sender chooses it in a route like `[tenant].post.ts` */
+  path: string
   id: string | undefined
   type: string | undefined
   account: string | undefined

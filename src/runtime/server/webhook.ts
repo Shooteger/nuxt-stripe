@@ -50,6 +50,8 @@ interface Envelope {
 type VerifiedDelivery = Pick<StripeWebhookHook, 'id' | 'type' | 'account' | 'source' | 'livemode'>
 
 interface Delivery {
+  /** Path of the request without the query */
+  path: string
   /** Empty until the event is verified */
   event?: VerifiedDelivery
   thin: boolean
@@ -79,13 +81,14 @@ export async function handleStripeWebhook<E extends StripeRequestEvent>(
   event: E,
 ): Promise<Response> {
   const start = Date.now()
+  const path = adapter.path(event)
   const header = adapter.header(event, 'stripe-signature')
   if (!header || !/(?:^|,)t=\d/.test(header) || !/(?:^|,)v1=/.test(header)) {
-    logRarely('warn', 'NUXT_STRIPE_E011', formatStripeMessage('NUXT_STRIPE_E011'))
+    logRarely('warn', 'NUXT_STRIPE_E011', logPath(path), formatStripeMessage('NUXT_STRIPE_E011', { route: logPath(path) }))
     return respond({ outcome: 'invalid', status: 400, code: 'NUXT_STRIPE_E011' })
   }
 
-  const delivery: Delivery = { thin: false, replay: false }
+  const delivery: Delivery = { path, thin: false, replay: false }
   let result: Result
   try {
     result = await handleDelivery(adapter, options, event, header, delivery)
@@ -100,6 +103,7 @@ export async function handleStripeWebhook<E extends StripeRequestEvent>(
 
   const { outcome, status, code, error } = result
   const payload: StripeWebhookHook = {
+    path,
     id: undefined,
     type: undefined,
     account: undefined,
@@ -150,7 +154,7 @@ async function handleDelivery<E extends StripeRequestEvent>(
 
   const mode = keyMode(config.secretKey)
   if (mode && (mode === 'live') !== livemode) {
-    logRarely('warn', 'NUXT_STRIPE_E013', formatStripeMessage('NUXT_STRIPE_E013', eventDetails(delivery)))
+    logRarely('warn', 'NUXT_STRIPE_E013', logPath(delivery.path), formatStripeMessage('NUXT_STRIPE_E013', eventDetails(delivery)))
     return { outcome: 'skipped', status: 200 }
   }
 
@@ -168,6 +172,7 @@ async function handleDelivery<E extends StripeRequestEvent>(
     account,
     source,
     livemode,
+    payload: text,
   }
   let store: StripeEventStore | undefined
   if (options.store && !delivery.replay) {
@@ -321,8 +326,11 @@ function createContext<E extends StripeRequestEvent>(
   }
 }
 
-function eventDetails({ event }: Delivery): Record<string, string> {
-  return Object.fromEntries(Object.entries({ event: event?.id, type: event?.type, account: event?.account })
+/** The sender chooses the path, and some platforms decode it: no line breaks in the log, and not too long */
+const logPath = (path: string) => path.replace(/[^\x21-\x7E]/g, '?').slice(0, 200)
+
+function eventDetails({ event, path }: Delivery): Record<string, string> {
+  return Object.fromEntries(Object.entries({ event: event?.id, type: event?.type, account: event?.account, route: logPath(path) })
     .filter((entry): entry is [string, string] => entry[1] !== undefined))
 }
 
@@ -334,7 +342,9 @@ function logResult({ outcome, code, error }: Result, delivery: Delivery): void {
   if (!code) return
   // The errors of this module can be caused by anybody who sends requests to the route
   if (error instanceof NuxtStripeError && error.code === code) {
-    logRarely(outcome === 'invalid' ? 'warn' : 'error', code, error.cause ? `${error.message}\n${describeCause(error.cause)}` : error.message)
+    const route = logPath(delivery.path)
+    const message = `${error.message} (route: ${route})`
+    logRarely(outcome === 'invalid' ? 'warn' : 'error', code, route, error.cause ? `${message}\n${describeCause(error.cause)}` : message)
   }
   else {
     logFailure(code, error, delivery)
@@ -349,7 +359,6 @@ function reportToDevtools<E extends StripeRequestEvent>(adapter: ServerAdapter<E
     v: 1,
     kind: 'webhook',
     at: Date.now(),
-    path: adapter.path(event),
     replay: delivery.replay,
     thin: delivery.thin,
     ...payload,

@@ -16,6 +16,8 @@ export default async function setup() {
     buildApp('build', 'spa', 'spa', env),
     // Loading everywhere is decided during the build
     buildApp('build', 'global', 'hybrid', { ...env, E2E_GLOBAL: '1' }),
+    // With nuxt-security, a strict policy and `security: 'auto'`
+    buildApp('build', 'security', 'hybrid', { ...env, E2E_SECURITY: '1' }),
     // A static site has no server that could read the environment later: it is applied here
     buildApp('generate', 'static', 'static', { ...env, NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: 'pk_test_fakeGenerate' }),
   ])

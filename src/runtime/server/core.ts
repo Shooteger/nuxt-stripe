@@ -67,13 +67,20 @@ export function callHookSync(getHooks: () => Hooks, name: string, payload: unkno
   else call(() => hooks.callHook(name, payload))
 }
 
-const lastLogs = new Map<StripeErrorCode, number>()
+// The sender chooses the path of a route like `[tenant].post.ts`
+const MAX_LOGGED_ROUTES = 20
+const lastLogs = new Map<StripeErrorCode, Map<string, number>>()
 
-/** For what anybody can cause with a request: at most one line per minute for each code */
-export function logRarely(level: 'warn' | 'error', code: StripeErrorCode, message: string): void {
+/** For what anybody can cause with a request: per minute one line for each code and route, and a limited number of routes */
+export function logRarely(level: 'warn' | 'error', code: StripeErrorCode, route: string, message: string): void {
   const now = Date.now()
-  if (now - (lastLogs.get(code) ?? -Infinity) < 60_000) return
-  lastLogs.set(code, now)
+  const routes = lastLogs.get(code) ?? new Map<string, number>()
+  lastLogs.set(code, routes)
+  for (const [logged, at] of routes) {
+    if (now - at >= 60_000) routes.delete(logged)
+  }
+  if (routes.has(route) || routes.size >= MAX_LOGGED_ROUTES) return
+  routes.set(route, now)
   console[level](message)
 }
 

@@ -47,7 +47,7 @@ These are the addresses that Stripe.js, Checkout and the Payment Element need:
 
 | Directive | Add |
 | --- | --- |
-| `script-src` | `https://js.stripe.com`, `https://*.js.stripe.com` |
+| `script-src`, and `script-src-elem` if you set it | `https://js.stripe.com`, `https://*.js.stripe.com` |
 | `frame-src` | `https://js.stripe.com`, `https://*.js.stripe.com`, `https://hooks.stripe.com` |
 | `connect-src` | `https://api.stripe.com` |
 | `img-src` | `https://*.stripe.com` |

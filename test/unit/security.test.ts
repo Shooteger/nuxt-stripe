@@ -129,6 +129,10 @@ describe('setupSecurity', () => {
         'connect-src': ['\'self\'', 'https://api.stripe.com'],
         'img-src': ['https://*.stripe.com'],
       }],
+      ['extends script-src-elem, which the browser uses instead of script-src', { 'script-src': ['\'self\''], 'script-src-elem': ['\'self\'', '\'unsafe-inline\''] }, {
+        'script-src': ['\'self\'', 'https://js.stripe.com', 'https://*.js.stripe.com'],
+        'script-src-elem': ['\'self\'', '\'unsafe-inline\'', 'https://js.stripe.com', 'https://*.js.stripe.com'],
+      }],
       ['removes \'none\'', { 'connect-src': ['\'none\''] }, { 'connect-src': ['https://api.stripe.com'] }],
       ['adds no directive that would block other hosts', { 'base-uri': ['\'none\''], 'connect-src': false }, { 'base-uri': ['\'none\''], 'connect-src': false }],
       ['keeps the frames that child-src allows', { 'child-src': 'https://video.example' }, {

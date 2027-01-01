@@ -84,7 +84,7 @@ interface TestFixtures {
 
 interface WorkerFixtures {
   /** Starts a build with these variables. One server per combination and worker */
-  serve: (mode: Mode | 'global', env?: Record<string, string>) => Promise<RunningApp>
+  serve: (mode: Mode | 'global' | 'security', env?: Record<string, string>) => Promise<RunningApp>
 }
 
 export const test = base.extend<TestFixtures, WorkerFixtures>({

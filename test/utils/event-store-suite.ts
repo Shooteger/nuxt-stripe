@@ -12,6 +12,7 @@ function delivery(id: string, source = 'platform'): StripeEventClaim {
     account: undefined,
     source,
     livemode: false,
+    payload: JSON.stringify({ id, object: 'event' }),
   }
 }
 

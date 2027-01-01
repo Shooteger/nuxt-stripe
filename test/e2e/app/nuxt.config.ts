@@ -18,8 +18,24 @@ const views = {
   PaidPage: ['/paid', '/paid-prerendered', '/paid-swr', '/paid-isr', '/paid-client-only'],
 }
 
+// Without 'strict-dynamic', so a script needs the nonce or an allowed host. The browser reads
+// script-src-elem for scripts, and script-src only when that is missing
+const scripts = ['\'self\'', '\'nonce-{{nonce}}\'']
+const security = {
+  headers: {
+    // As docs/security.md says for pages with payments
+    crossOriginEmbedderPolicy: 'unsafe-none',
+    contentSecurityPolicy: {
+      'default-src': ['\'self\''],
+      'script-src': scripts,
+      'script-src-elem': scripts,
+      'frame-src': ['\'none\''],
+    },
+  },
+}
+
 export default defineNuxtConfig({
-  modules: [`${dist}/module.mjs`],
+  modules: [`${dist}/module.mjs`, ...process.env.E2E_SECURITY ? ['nuxt-security'] : []],
 
   ssr: mode !== 'spa',
 
@@ -82,7 +98,10 @@ export default defineNuxtConfig({
     },
   },
 
+  ...process.env.E2E_SECURITY && { security },
+
   stripe: {
+    ...process.env.E2E_SECURITY && { security: 'auto' as const },
     server: {
       secretKey: 'sk_test_fakeBuild',
       webhookSecrets: { connect: 'whsec_fakeConnect' },
