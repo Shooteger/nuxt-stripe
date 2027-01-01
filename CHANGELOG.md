@@ -1,4 +1,20 @@
 
+## v4.0.1
+
+[compare changes](https://github.com/Shooteger/nuxt-stripe/compare/v4.0.0...v4.0.1)
+
+### 🩹 Fixes
+
+- Name the webhook route, hand the signed event to the store and let Stripe.js through script-src-elem ([78b138f](https://github.com/Shooteger/nuxt-stripe/commit/78b138f))
+
+### ✅ Tests
+
+- **webhook:** Pass in a folder below /private ([8c2f004](https://github.com/Shooteger/nuxt-stripe/commit/8c2f004))
+
+### ❤️ Contributors
+
+- Maurice Putz ([@Shooteger](https://github.com/Shooteger))
+
 ## v4.0.0
 
 [compare changes](https://github.com/Shooteger/nuxt-stripe/compare/v3.0.1...v4.0.0)
