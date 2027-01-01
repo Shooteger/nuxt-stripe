@@ -734,7 +734,7 @@ describe.each(variants)('defineStripeWebhook ($variant)', ({ send, sendChunks, r
         ['NUXT_STRIPE_E013', '/api/e'],
         ['NUXT_STRIPE_E015', '/api/f'],
       ])
-      expect(logs()).not.toContain('private')
+      expect(logs()).not.toContain('token=')
     })
 
     // `[tenant].post.ts` answers every path, so the sender chooses it
